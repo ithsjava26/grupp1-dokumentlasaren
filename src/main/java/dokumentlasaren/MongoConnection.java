@@ -5,14 +5,14 @@ import com.mongodb.client.MongoClients;
 import com.mongodb.client.MongoDatabase;
 import org.bson.Document;
 
-public final class MongoConnection {
+public final class  MongoConnection implements AutoCloseable {
 
     private static final String DATABASE = "grupparbete";
 
     private final MongoClient client;
     private final MongoDatabase database;
 
-    public MongoConnection(MongoClient client, MongoDatabase database) {
+    public MongoConnection ()  {
 
         String uri = System.getenv("MONGODB_URI");
         if (uri == null || uri.isBlank())
@@ -29,6 +29,11 @@ public final class MongoConnection {
 
     public void ping() {
         database.runCommand(new Document("ping", 1));
+    }
+
+    @Override
+    public void close() {
+        client.close();
     }
 
 }
