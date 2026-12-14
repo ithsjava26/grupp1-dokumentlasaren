@@ -7,7 +7,7 @@ public class Main {
     public static void main(String[] args) {
         try (MongoConnection mongo = new MongoConnection()) {
             mongo.ping();
-            System.out.println("Ansluten till Atlas, databas: " + mongo.getDatabase());
+            System.out.println("Ansluten till Atlas, databas: " + mongo.getDatabase().getName());
         } catch (IllegalStateException e) {
             System.err.println(e.getMessage());
         } catch (MongoException e) {
