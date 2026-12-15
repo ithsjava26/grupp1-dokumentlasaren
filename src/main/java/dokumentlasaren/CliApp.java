@@ -39,7 +39,8 @@ public class CliApp {
 
             switch (val) {
                 case "1" -> importPath();
-                case "2", "3", "4", "5", "6" -> IO.println("Inte klar än");
+                case "2", "4", "5", "6" -> IO.println("Inte klar än");
+                case "3" -> vectorSearch();
                 case "e" -> {
                     IO.println("Avslutar programmet");
                     running = false; // Avsluta programmet
@@ -123,6 +124,17 @@ public class CliApp {
     static boolean isSupported(Path file) {
         String name = file.getFileName().toString().toLowerCase();
         return name.endsWith(".txt") || name.endsWith(".md");
+    }
+
+    // Val 3: frågar efter en fråga och visar träffarna.
+    // Själva sökningen byggs av Björn (VectorSearch); här finns bara inmatningen.
+    private void vectorSearch() {
+        String query = IO.readln("Fråga: ");
+        if (query == null || query.isBlank()) {
+            IO.println("Ingen fråga angiven");
+            return;
+        }
+        IO.println("Vektorsökning är inte klar än: '" + query.strip() + "'");
     }
 
     private static void printMenu() {
