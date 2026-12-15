@@ -13,12 +13,12 @@ import java.util.HexFormat;
 
 public class DocumentImporter {
 
-        public void readFile() throws IOException, NoSuchAlgorithmException {
+        // Importerar en fil. Anropas från CliApp.importFile(), som skickar in sökvägen
+        // användaren valt (en enskild fil, eller en fil i taget från en katalog).
+        public void readFile(Path path) throws IOException, NoSuchAlgorithmException {
             try (MongoConnection mongoConnection = new MongoConnection()) {
 
                 MongoDatabase database = mongoConnection.getDatabase();
-
-                Path path = Path.of("testdata/test.txt");
 
                 String content = Files.readString(path);
                 MessageDigest digest = MessageDigest.getInstance("SHA-256");

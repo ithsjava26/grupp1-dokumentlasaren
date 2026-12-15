@@ -1,0 +1,141 @@
+package dokumentlasaren;
+
+import com.mongodb.MongoException;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
+import java.security.NoSuchAlgorithmException;
+import java.util.List;
+import java.util.stream.Stream;
+
+/*
+ * Menyn mot användaren. CliApp svarar på frågan "vilka filer?" och
+ * DocumentImporter (Stefans klass) på "vad händer med en fil?".
+ *
+ * Kedjan när användaren väljer 1:
+ *   run() -> importPath() -> importFile(path)                   (en fil)
+ *                         -> importDirectory(dir) -> importFile  (varje .txt/.md i katalogen)
+ *   importFile() -> importer.readFile(file)                      (Stefans kod tar över)
+ */
+public class CliApp {
+
+    // Kopplingen till Stefans kod: ett objekt av DocumentImporter som importFile() anropar
+    private final DocumentImporter importer = new DocumentImporter();
+
+    public void run() {
+        boolean running = true;
+
+        do {
+            printMenu();
+            String val = IO.readln("Välj menyalternativ: ");
+            if (val == null) {
+                IO.println("Inmatningen tog slut, programmet avslutas");
+                running = false;
+                continue;
+            }
+            val = val.trim(); // trim() ger en ny sträng, så resultatet måste sparas i val
+
+            switch (val) {
+                case "1" -> importPath();
+                case "2", "3", "4", "5", "6" -> IO.println("Inte klar än");
+                case "e" -> {
+                    IO.println("Avslutar programmet");
+                    running = false; // Avsluta programmet
+                }
+                default -> IO.println("Ogiltigt val: '" + val + "'. Välj 1-6 eller e.");
+            }
+        } while (running);
+    }
+
+    // Frågar efter en sökväg och avgör om den är en fil, en katalog eller saknas.
+    // Här bestäms bara vilka filer som ska importeras; själva importen sker i importFile().
+    private void importPath() {
+        String input = IO.readln("Fil eller katalog: ");
+        if (input == null || input.isBlank()) {
+            IO.println("Ingen sökväg angiven");
+            return;
+        }
+
+        Path path;
+        try {
+            path = Path.of(input.trim()); // Texten användaren skrev blir en Path som kan skickas till readFile
+        } catch (InvalidPathException e) {
+            IO.println("Ogiltig sökväg: " + input.trim());
+            return;
+        }
+
+        if (!Files.exists(path)) {
+            IO.println("Hittar inte: " + path);
+        } else if (Files.isDirectory(path)) {
+            importDirectory(path);
+        } else if (isSupported(path)) {
+            importFile(path);
+        } else {
+            IO.println("Stöds inte: " + path.getFileName());
+        }
+    }
+
+    // Går igenom filerna direkt i katalogen (inte underkataloger) och skickar
+    // varje .txt och .md till importFile(), en i taget.
+    private void importDirectory(Path dir) {
+        List<Path> files;
+        try (Stream<Path> stream = Files.list(dir)) {
+            files = stream.filter(Files::isRegularFile).sorted().toList();
+        } catch (IOException e) {
+            IO.println("Kunde inte läsa katalogen: " + e.getMessage());
+            return;
+        }
+
+        int imported = 0;
+        int unsupported = 0;
+        for (Path file : files) {
+            if (isSupported(file)) {
+                importFile(file);
+                imported++;
+            } else {
+                IO.println("Stöds inte: " + file.getFileName());
+                unsupported++;
+            }
+        }
+        IO.println(files.size() + " filer: " + imported + " behandlade, " + unsupported + " stöds inte");
+    }
+
+    // Här kopplas menyn ihop med Stefans kod: sökvägen skickas till readFile, som läser
+    // filen, räknar SHA-256 och sparar i MongoDB.
+    // readFile kastar IOException och NoSuchAlgorithmException, så de måste fångas här.
+    // Ett fel i en fil skrivs ut, men stoppar inte resten av katalogen.
+    private void importFile(Path file) {
+        IO.print(file.getFileName() + ": ");
+        try {
+            importer.readFile(file); // Stefans kod tar över
+        } catch (IOException e) {
+            IO.println("Kunde inte läsa filen: " + e.getMessage());
+        } catch (NoSuchAlgorithmException e) {
+            IO.println("SHA-256 finns inte: " + e.getMessage());
+        } catch (MongoException e) {
+            IO.println("Kunde inte spara i Atlas: " + e.getMessage());
+        }
+    }
+
+    private static boolean isSupported(Path file) {
+        String name = file.getFileName().toString().toLowerCase();
+        return name.endsWith(".txt") || name.endsWith(".md");
+    }
+
+    private static void printMenu() {
+        String menyText = """
+                BilDokument Inläsaren
+                ====================
+                1. Läs in fil eller katalog (.txt och .md)
+                2. Fulltextsökning
+                3. Vektorsökning
+                4. Historik (senaste sökningar)
+                5. Kör om en sökning från historiken
+                6. Statistik
+                e. Avsluta
+                """;
+        IO.println(menyText);
+    }
+}
