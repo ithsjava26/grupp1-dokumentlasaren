@@ -6,8 +6,8 @@ import java.util.List;
 
 public class Chunker {
 
-    private final int chunkSize = 5;
-    private final int overlap = 2;
+    private final int sentencesPerChunk = 10;
+    private final int overlapSentences = 1;
 
 
 
@@ -16,18 +16,18 @@ public class Chunker {
         if (chunkText == null || chunkText.isBlank()) {
             return new ArrayList<>();
         }
-            List<String> words = Arrays.asList(chunkText.trim().split("\\s+"));
+            List<String> sentences = Arrays.asList(chunkText.trim().split("(?<=[.!?])\\s+"));
             List<String> chunks = new ArrayList<>();
-            int step = chunkSize - overlap;
+            int step = sentencesPerChunk - overlapSentences;
 
 
-            for (int i = 0; i < words.size(); i+=step) {
-                int end = Math.min(i + chunkSize, words.size());
+            for (int i = 0; i < sentences.size(); i+=step) {
+                int end = Math.min(i + sentencesPerChunk, sentences.size());
 
-                List<String> chunkedWords = words.subList(i, end);
-                chunks.add(String.join(" ", chunkedWords));
+                List<String> chunkedSentences = sentences.subList(i, end);
+                chunks.add(String.join(" ", chunkedSentences));
 
-                if (end == words.size())
+                if (end == sentences.size())
                     break;
             }
 
