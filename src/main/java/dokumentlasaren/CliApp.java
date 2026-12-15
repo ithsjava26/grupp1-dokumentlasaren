@@ -119,7 +119,8 @@ public class CliApp {
         }
     }
 
-    private static boolean isSupported(Path file) {
+    // Inte private, så att CliAppTest i samma paket kan testa den
+    static boolean isSupported(Path file) {
         String name = file.getFileName().toString().toLowerCase();
         return name.endsWith(".txt") || name.endsWith(".md");
     }
