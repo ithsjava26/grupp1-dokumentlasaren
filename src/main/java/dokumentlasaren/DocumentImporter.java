@@ -16,6 +16,7 @@ public class DocumentImporter {
         // Importerar en fil. Anropas från CliApp.importFile(), som skickar in sökvägen
         // användaren valt (en enskild fil, eller en fil i taget från en katalog).
         public void readFile(Path path) throws IOException, NoSuchAlgorithmException {
+            System.out.println("readFile har startat");
             try (MongoConnection mongoConnection = new MongoConnection()) {
 
                 MongoDatabase database = mongoConnection.getDatabase();
@@ -32,7 +33,6 @@ public class DocumentImporter {
                 byte[] hash = digest.digest(content.getBytes(StandardCharsets.UTF_8));
                 String hexHash = HexFormat.of().formatHex(hash);
 
-
                 MongoCollection<Document> collection =
                         database.getCollection("bilar");
 
@@ -40,20 +40,27 @@ public class DocumentImporter {
                         Filters.eq("sha256", hexHash)
                 ).first() != null;
 
-
-                if (exists) {
+                               if (exists) {
                     System.out.println("Filen har redan importerats.");
                     return;
                 }
 
                 Document document = new Document("content", content)
-                        .append("sha256", hexHash);
+                        .append("sha256", hexHash).append("" +
+                                "path", path.toString());
 
                 collection.insertOne(document);
+                Document savedDocument = collection.find(
+                        Filters.eq("sha256", hexHash)
+                ).first();
 
-                System.out.println("Filen har importerats.");
 
 
+                if (savedDocument != null && savedDocument.getString("content").equals(content)) {
+                    System.out.println("Dokumentet har sparats och verifierats.");
+                } else {
+                    System.out.println("Kunde inte verifiera att dokumentet sparats.");
+                }
 
 
             }
