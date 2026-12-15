@@ -20,7 +20,6 @@ public final class  MongoConnection implements AutoCloseable {
 
         this.client = MongoClients.create(uri);
         this.database = client.getDatabase(DATABASE);
-
     }
 
     public MongoDatabase getDatabase() {
