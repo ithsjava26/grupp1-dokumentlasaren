@@ -27,7 +27,7 @@ public class DocumentImporter {
 
 
                 MongoCollection<Document> collection =
-                        database.getCollection("documents");
+                        database.getCollection("bilar");
 
                 boolean exists = collection.find(
                         Filters.eq("sha256", hexHash)
