@@ -25,7 +25,6 @@ public class DocumentImporter {
                 byte[] hash = digest.digest(content.getBytes(StandardCharsets.UTF_8));
                 String hexHash = HexFormat.of().formatHex(hash);
 
-
                 MongoCollection<Document> collection =
                         database.getCollection("documents");
 
