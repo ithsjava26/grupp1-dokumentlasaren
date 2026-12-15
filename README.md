@@ -7,11 +7,11 @@ En Java-CLI som läser in textdokument (`.txt` och `.md`) till MongoDB. Målet �
 | Del | Status |
 | --- | --- |
 | Anslutning till MongoDB Atlas | Klar |
-| Meny i terminalen (`CliApp`) | Klar: import fungerar, övriga val svarar "Inte klar än" |
+| Meny i terminalen (`CliApp`) | Klar: import fungerar, val 2 och 3 frågar efter en sökning, val 4–6 svarar "Inte klar än" |
 | Import av en fil eller en katalog | Klar |
 | Dubblettkontroll med SHA-256 | Klar |
 | Uppdelning av text i chunks (`Chunker`) | Påbörjad: delar texten men sparar ännu inte i MongoDB |
-| Embeddings med Ollama (bge-m3) | Inte påbörjad |
+| Embeddings med Ollama (bge-m3) | Påbörjad: `EmbeddingService` hämtar en vektor per text men används ännu inte |
 | Fulltextsökning och vektorsökning | Inte påbörjad |
 | Redis: cache, räknare och historik | Inte påbörjad |
 
@@ -20,7 +20,10 @@ En Java-CLI som läser in textdokument (`.txt` och `.md`) till MongoDB. Målet �
 - Java 27
 - Maven 3.9
 - Miljövariabeln `MONGO_URI` med adressen till Atlas-klustret
-- Senare: Redis i Docker och Ollama med modellen `bge-m3`
+- Ollama med modellen `bge-m3` (`ollama pull bge-m3`) för embeddings
+- Senare: Redis i Docker
+
+Beroenden i `pom.xml`: MongoDB-drivrutinen, Jedis (Redis), Jackson 3 (JSON mot Ollama), SLF4J och JUnit 6.
 
 ## Kom igång
 
@@ -86,22 +89,36 @@ volvo-xc60.md: Filen har redan importerats.
 12 filer: 11 behandlade, 1 stöds inte
 ```
 
-Val 2–6 svarar "Inte klar än" tills sökningen och Redis är byggda.
+Val 2 och 3 frågar efter en sökning och visar vad användaren sökte på. De kopplas till fulltextsökningen och vektorsökningen när de är byggda:
+
+```
+Välj menyalternativ: 2
+Fråga: BioPower
+Fulltextsökning är inte klar än: 'BioPower'
+
+Välj menyalternativ: 3
+Fråga: vilken bil kan tankas med sprit?
+Vektorsökning är inte klar än: 'vilken bil kan tankas med sprit?'
+```
+
+En tom sökning ger "Ingen fråga angiven". Val 4–6 svarar "Inte klar än" tills Redis är byggt.
 
 ## Arkitektur
 
 ```
 Main ──► CliApp ──► DocumentImporter ──► MongoDB Atlas (grupparbete.bilar)
           │
-          └─ senare: Chunker ──► Ollama (bge-m3) ──► MongoDB (chunks)
+          └─ senare: Chunker ──► EmbeddingService ──► Ollama (bge-m3)
+                                 └──► MongoDB (chunks)
                      sökning ──► Redis (cache, räknare, historik)
 ```
 
 - **`Main`** ansluter till Atlas, kontrollerar anslutningen med en ping och startar `CliApp`.
-- **`CliApp`** är menyn. Den avgör vilka filer som ska importeras: en fil, eller alla `.txt` och `.md` direkt i en katalog (inte underkataloger).
+- **`CliApp`** är menyn. Den avgör vilka filer som ska importeras: en fil, eller alla `.txt` och `.md` direkt i en katalog (inte underkataloger). Val 2 (`fullTextSearch`) och val 3 (`vectorSearch`) tar emot sökningen och anropar sökklasserna när de finns.
 - **`DocumentImporter`** importerar en fil i taget: läser innehållet, räknar SHA-256 och sparar dokumentet om det inte redan finns.
 - **`MongoConnection`** läser `MONGO_URI` och öppnar databasen `grupparbete`.
 - **`Chunker`** delar en text i chunks. Den används ännu inte av importen.
+- **`EmbeddingService`** skickar en text som JSON till Ollama (`http://localhost:11434/api/embed`, modell `bge-m3`) och returnerar vektorn som `List<Double>` med 1024 tal. Den ska användas vid import (en vektor per chunk) och vid vektorsökning (en vektor för frågan), men anropas ännu inte.
 
 MongoDB i Atlas är den beständiga källan för dokument, chunks och vektorer, och alla i gruppen delar samma data. Redis och Ollama körs lokalt på varje dator.
 
@@ -178,9 +195,10 @@ GitHub Actions (`.github/workflows/ci.yml`) kör `mvn verify` med Java 27 vid va
 src/main/java/dokumentlasaren/
 ├── Main.java               startar programmet och CliApp
 ├── MongoConnection.java    MONGO_URI → databasen grupparbete
-├── CliApp.java             menyn och valet av filer
+├── CliApp.java             menyn, valet av filer och inmatning av sökningar
 ├── DocumentImporter.java   läser en fil, SHA-256, sparar i bilar
-└── Chunker.java            delar text i chunks
+├── Chunker.java            delar text i chunks
+└── EmbeddingService.java   hämtar en vektor från Ollama (bge-m3)
 src/test/java/dokumentlasaren/
 ├── ChunkerTest.java
 └── CliAppTest.java
@@ -206,12 +224,15 @@ testdata/bilar/             testmaterial med biltema
 | #7 | `CliApp` med import av fil eller katalog | Robban |
 | #8 | Testmaterial med biltema och collection `bilar` | Robban |
 | #9 | JUnit-tester | Robban |
+| #10 | `EmbeddingService` med Ollama och Jackson 3 | Björn |
+| #11 | README | Robban |
+| #12 | Menyval 2 och 3 redo för sökningarna | Robban |
 
 ## Kvar att göra
 
 - Hoppa över tomma filer och spara metadata (`fileName`, `path`, `importedAt`).
 - Spara chunks i MongoDB och justera storleken till 300–500 tokens.
-- Embeddings med Ollama och vektorindex i Atlas.
-- Fulltextsökning och vektorsökning med tydlig utskrift av träffar.
+- Koppla ihop `Chunker` och `EmbeddingService` i importen, och skapa vektorindex i Atlas.
+- Fulltextsökning och vektorsökning med tydlig utskrift av träffar, kopplade till val 2 och 3.
 - Redis: cache med TTL, räknare med `INCR` och historik med `LPUSH` och `LTRIM`.
 - Ta bort de gamla dokumenten i collection `documents`.
