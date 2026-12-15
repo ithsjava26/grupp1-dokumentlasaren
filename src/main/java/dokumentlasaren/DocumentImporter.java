@@ -13,20 +13,28 @@ import java.util.HexFormat;
 
 public class DocumentImporter {
 
-        public void readFile() throws IOException, NoSuchAlgorithmException {
+        // Importerar en fil. Anropas från CliApp.importFile(), som skickar in sökvägen
+        // användaren valt (en enskild fil, eller en fil i taget från en katalog).
+        public void readFile(Path path) throws IOException, NoSuchAlgorithmException {
             try (MongoConnection mongoConnection = new MongoConnection()) {
 
                 MongoDatabase database = mongoConnection.getDatabase();
 
-                Path path = Path.of("testdata/test.txt");
-
                 String content = Files.readString(path);
+
+                // Tomma filer (0 byte eller bara blanksteg) sparas inte (Stefans kontroll)
+                if (content.isBlank()) {
+                    System.out.println("Filen är tom.");
+                    return;
+                }
+
                 MessageDigest digest = MessageDigest.getInstance("SHA-256");
                 byte[] hash = digest.digest(content.getBytes(StandardCharsets.UTF_8));
                 String hexHash = HexFormat.of().formatHex(hash);
 
+
                 MongoCollection<Document> collection =
-                        database.getCollection("documents");
+                        database.getCollection("bilar");
 
                 boolean exists = collection.find(
                         Filters.eq("sha256", hexHash)
