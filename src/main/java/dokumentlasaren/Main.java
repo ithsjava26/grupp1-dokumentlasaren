@@ -4,8 +4,6 @@ import com.mongodb.MongoException;
 import dokumentlasaren.MongoConnection;
 
 import java.io.IOException;
-import java.nio.file.Path;
-import java.nio.file.InvalidPathException;
 import java.security.NoSuchAlgorithmException;
 
 public class Main {
@@ -21,13 +19,8 @@ public class Main {
             System.err.println("Kunde inte nå Atlas: " + e.getMessage());
         }
 
-       try {String path =IO.readln("Mata in sökvägen till filen: ");
-           importer.readFile(Path.of(path));
-
-       } catch (InvalidPathException e){
-
-       }
-
+        importer.readFile();
     }
+
 
 }
