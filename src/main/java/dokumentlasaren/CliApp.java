@@ -38,8 +38,10 @@ public class CliApp {
             val = val.trim(); // trim() ger en ny sträng, så resultatet måste sparas i val
 
             switch (val) {
-                case "1" -> importPath();
-                case "2", "3", "4", "5", "6" -> IO.println("Inte klar än");
+                case "1" -> importPath();     // Import av fil eller katalog
+                case "2" -> fullTextSearch(); // Fulltextsökning (Stefan kopplar in sökningen)
+                case "4", "5", "6" -> IO.println("Inte klar än"); // Historik, kör om och statistik (Redis)
+                case "3" -> vectorSearch();   // Vektorsökning (Björn kopplar in sökningen)
                 case "e" -> {
                     IO.println("Avslutar programmet");
                     running = false; // Avsluta programmet
@@ -124,6 +126,30 @@ public class CliApp {
         String name = file.getFileName().toString().toLowerCase();
         return name.endsWith(".txt") || name.endsWith(".md");
     }
+
+    // Val 2: frågar efter ord eller en fras och visar träffarna.
+    // Själva sökningen byggs av Stefan (FullTextSearch); här finns bara inmatningen.
+    private void fullTextSearch() {
+        String query = IO.readln("Fråga: ");
+        if (query == null || query.isBlank()) {
+            IO.println("Ingen fråga angiven");
+            return;
+        }
+        IO.println("Fulltextsökning är inte klar än: '" + query.strip() + "'");
+    }
+
+    // Val 3: frågar efter en fråga och visar träffarna.
+    // Själva sökningen byggs av Björn (VectorSearch); här finns bara inmatningen.
+    private void vectorSearch() {
+        String query = IO.readln("Fråga: ");
+        if (query == null || query.isBlank()) {
+            IO.println("Ingen fråga angiven");
+            return;
+        }
+        IO.println("Vektorsökning är inte klar än: '" + query.strip() + "'");
+    }
+
+
 
     private static void printMenu() {
         String menyText = """
