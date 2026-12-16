@@ -80,8 +80,9 @@ public class CliApp {
                 case "1" -> importPath();     // Import av fil eller katalog
                 case "2" -> fullTextSearch(); // Fulltextsökning (Stefan kopplar in sökningen)
                 case "3" -> vectorSearch();   // Vektorsökning (Björn kopplar in sökningen)
-                case "4", "5" -> IO.println("Inte klar än"); // Historik och kör om (Redis)
-                case "6" -> showStats();
+                case "4" -> showHistory();    // Historik: de senaste sökningarna (Redis)
+                case "5" -> IO.println("Inte klar än"); // Kör om en sökning från historiken (Redis)
+                case "6" -> showStats();      // Statistik: antal sökningar (Redis)
                 case "e" -> {
                     IO.println("Tillbaka till lägesvalet");
                     running = false; // Tillbaka till start()
@@ -91,8 +92,27 @@ public class CliApp {
         } while (running);
     }
 
-    // Frågar efter en sökväg och avgör om den är en fil, en katalog eller saknas.
-    // Här bestäms bara vilka filer som ska importeras; själva importen sker i importFile().
+    /**
+     * Menyval 4
+     * Visar de senaste sökningarna
+     */
+    private void showHistory() {
+        List<String> historik = redis.lrange("recent:queries", 0,9);
+        if (historik.isEmpty()) {
+            IO.println("Ingen historik finns ännu");
+            return;
+        }
+        IO.println("Senaste sökningarna:");
+        for (String query : historik) {
+            IO.println(query);
+        }
+    }
+
+    /**
+     * Menyval 1
+     * Frågar efter en sökväg och avgör om den är en fil, en katalog eller saknas.
+     * Här bestäms bara vilka filer som ska importeras; själva importen sker i importFile().
+     */
     private void importPath() {
         String input = IO.readln("Fil eller katalog: ");
         if (input == null || input.isBlank()) {
@@ -167,31 +187,44 @@ public class CliApp {
         return name.endsWith(".txt") || name.endsWith(".md");
     }
 
-    // Val 2: frågar efter ord eller en fras och visar träffarna.
-    // Själva sökningen byggs av Stefan (FullTextSearch); här finns bara inmatningen.
+    /**
+     * Menyval 2
+     * Frågar efter ord eller en fras och visar träffarna.
+     * Själva sökningen byggs av Stefan (FullTextSearch); här finns bara inmatningen.
+     */
     private void fullTextSearch() {
         String query = IO.readln("Fråga: ");
         if (query == null || query.isBlank()) {
             IO.println("Ingen fråga angiven");
             return;
         }
-        redis.incr("stats:searches"); // En gemensam räknare för alla sökningar
+        redis.incr("stats:searches");                 // Menyval 6: räknar sökningen
+        redis.lpush("recent:queries", query.strip()); // Menyval 4: sparar frågan först i historiken
+        redis.ltrim("recent:queries", 0, 9);          // Menyval 4: behåller de 10 senaste
         IO.println("Fulltextsökning är inte klar än: '" + query.strip() + "'");
     }
 
-    // Val 3: frågar efter en fråga och visar träffarna.
-    // Själva sökningen byggs av Björn (VectorSearch); här finns bara inmatningen.
+    /**
+     * Menyval 3
+     * Frågar efter en fråga och visar träffarna.
+     * Själva sökningen byggs av Björn (VectorSearch); här finns bara inmatningen.
+     */
     private void vectorSearch() {
         String query = IO.readln("Fråga: ");
         if (query == null || query.isBlank()) {
             IO.println("Ingen fråga angiven");
             return;
         }
-        redis.incr("stats:searches"); // En gemensam räknare för alla sökningar
+        redis.incr("stats:searches");                 // Menyval 6: räknar sökningen
+        redis.lpush("recent:queries", query.strip()); // Menyval 4: sparar frågan först i historiken
+        redis.ltrim("recent:queries", 0, 9);          // Menyval 4: behåller de 10 senaste
         IO.println("Vektorsökning är inte klar än: '" + query.strip() + "'");
     }
 
-    // Val 6: visar antal sökningar. Läser bara räknaren, ökar den inte.
+    /**
+     * Menyval 6
+     * Visar antal sökningar. Läser bara räknaren, ökar den inte.
+     */
     private void showStats() {
         String rakna = redis.get("stats:searches");
         if (rakna == null) {
