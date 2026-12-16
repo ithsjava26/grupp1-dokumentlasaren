@@ -8,9 +8,9 @@ En Java-CLI som läser in textdokument (`.txt` och `.md`) till MongoDB. Målet �
 | --- | --- |
 | Anslutning till MongoDB Atlas | Klar |
 | Meny i terminalen (`CliApp`) | Klar: import fungerar, val 2 och 3 frågar efter en sökning, val 4–6 svarar "Inte klar än" |
-| Import av en fil eller en katalog | Klar |
+| Import av en fil eller en katalog | Klar: sparar sökvägen, hoppar över tomma filer och kontrollerar att dokumentet sparats |
 | Dubblettkontroll med SHA-256 | Klar |
-| Uppdelning av text i chunks (`Chunker`) | Påbörjad: delar texten men sparar ännu inte i MongoDB |
+| Uppdelning av text i chunks (`Chunker`) | Påbörjad: delar texten efter antal tecken men sparar ännu inte i MongoDB |
 | Embeddings med Ollama (bge-m3) | Påbörjad: `EmbeddingService` hämtar en vektor per text men används ännu inte |
 | Fulltextsökning och vektorsökning | Inte påbörjad |
 | Redis: cache, räknare och historik | Inte påbörjad |
@@ -82,9 +82,10 @@ Välj `1` och skriv en sökväg till en fil eller en katalog. Sökvägen räknas
 Välj menyalternativ: 1
 Fil eller katalog: testdata/bilar
 Stöds inte: bilregister.csv
-bransletyper.md: Filen har importerats.
-kia-niro.md: Filen har importerats.
+bransletyper.md: Dokumentet har sparats och verifierats.
+kia-niro.md: Dokumentet har sparats och verifierats.
 ...
+tom.txt: Filen är tom.
 volvo-xc60.md: Filen har redan importerats.
 12 filer: 11 behandlade, 1 stöds inte
 ```
@@ -115,9 +116,9 @@ Main ──► CliApp ──► DocumentImporter ──► MongoDB Atlas (gruppa
 
 - **`Main`** ansluter till Atlas, kontrollerar anslutningen med en ping och startar `CliApp`.
 - **`CliApp`** är menyn. Den avgör vilka filer som ska importeras: en fil, eller alla `.txt` och `.md` direkt i en katalog (inte underkataloger). Val 2 (`fullTextSearch`) och val 3 (`vectorSearch`) tar emot sökningen och anropar sökklasserna när de finns.
-- **`DocumentImporter`** importerar en fil i taget: läser innehållet, räknar SHA-256 och sparar dokumentet om det inte redan finns.
+- **`DocumentImporter`** importerar en fil i taget: läser innehållet, hoppar över tomma filer, räknar SHA-256 och sparar dokumentet med sin sökväg om det inte redan finns. Efter sparandet läses dokumentet tillbaka för att kontrollera att innehållet kom fram.
 - **`MongoConnection`** läser `MONGO_URI` och öppnar databasen `grupparbete`.
-- **`Chunker`** delar en text i chunks. Den används ännu inte av importen.
+- **`Chunker`** delar en text i chunks på högst 1 400 tecken med 180 tecken överlapp. Den används ännu inte av importen.
 - **`EmbeddingService`** skickar en text som JSON till Ollama (`http://localhost:11434/api/embed`, modell `bge-m3`) och returnerar vektorn som `List<Double>` med 1024 tal. Den ska användas vid import (en vektor per chunk) och vid vektorsökning (en vektor för frågan), men anropas ännu inte.
 
 MongoDB i Atlas är den beständiga källan för dokument, chunks och vektorer, och alla i gruppen delar samma data. Redis och Ollama körs lokalt på varje dator.
@@ -130,11 +131,12 @@ Databas `grupparbete`, collection `bilar`. Ett dokument per importerad fil:
 {
   "_id": "6b210a78949c850c07d965cb",
   "content": "# Motortyper och drivlinor\n\nDet här dokumentet förklarar ...",
-  "sha256": "37d5ad7a184eb59495ec92f3289c750e632de653b9e16833c2b15b4f689cd9a5"
+  "sha256": "37d5ad7a184eb59495ec92f3289c750e632de653b9e16833c2b15b4f689cd9a5",
+  "path": "testdata\\bilar\\motortyper.md"
 }
 ```
 
-Planerat: metadata (`fileName`, `path`, `importedAt`) i varje dokument, och en collection `chunks` med `documentId`, `chunkIndex`, `text` och `embedding` (1024 tal från bge-m3).
+`path` är sökvägen som användaren skrev. Planerat: mer metadata (`fileName`, `importedAt`) i varje dokument, och en collection `chunks` med `documentId`, `chunkIndex`, `text` och `embedding` (1024 tal från bge-m3).
 
 ## Felhantering och kantfall
 
@@ -145,15 +147,17 @@ Planerat: metadata (`fileName`, `path`, `importedAt`) i varje dokument, och en c
 | Format som inte stöds (t.ex. `.csv`, `.pdf`) | Skriver "Stöds inte: <fil>" och fortsätter | Klar |
 | Samma innehåll igen | Skriver "Filen har redan importerats." (samma SHA-256) | Klar |
 | Fel i en fil i en katalog | Skriver felet och fortsätter med nästa fil | Klar |
-| Tom fil | Sparas just nu med tomt innehåll | Kvar |
-| Uppdaterad fil (samma sökväg, nytt innehåll) | Sparas som ett nytt dokument | Kvar, kräver att sökvägen sparas |
+| Tom fil (0 byte eller bara blanksteg) | Skriver "Filen är tom." och sparar inget | Klar |
+| Uppdaterad fil (samma sökväg, nytt innehåll) | Sparas som ett nytt dokument | Kvar: sökvägen sparas nu, men det gamla dokumentet ersätts inte |
 | Sökväg inom citattecken | Skriver "Ogiltig sökväg" | Kvar |
 
 ## Chunking
 
-`Chunker` delar texten i meningar (vid `.`, `!` och `?` följt av blanksteg) och lägger 10 meningar i varje chunk. Den sista meningen i en chunk upprepas först i nästa, vilket ger 1 mening i överlapp (10 %).
+`Chunker` delar texten i meningar (vid `.`, `!` och `?` följt av blanksteg) och fyller varje chunk med hela meningar tills nästa mening skulle göra den längre än 1 400 tecken. Nästa chunk börjar med de sista meningarna i den förra, högst 180 tecken, vilket ger cirka 13 % överlapp. En mening delas aldrig. En mening som är längre än 1 400 tecken blir en egen chunk.
 
-Uppgiften kräver chunks på ungefär 300–500 tokens med 10–15 % överlapp. Med testmaterialet blir en chunk på 10 meningar bara cirka 160 tokens (räknat som antal ord × 1,3), eftersom meningarna är ungefär 12 ord långa. Gruppens plan är 400 tokens med 50 tokens överlapp. Storleken justeras när embeddings kommer på plats, och det verkliga antalet tokens kan kontrolleras med fältet `prompt_eval_count` i Ollamas svar.
+Gränserna kan ändras med konstruktorn `new Chunker(maxChars, overlapChars)`. Testerna använder den med 100 och 20 tecken.
+
+Uppgiften kräver chunks på ungefär 300–500 tokens med 10–15 % överlapp. Med testmaterialet blir det två chunks per fil. En hel chunk blir 263–295 tokens, räknat som antal ord × 1,3. Den sista chunken i en fil är kortare, 65–194 tokens. Det verkliga antalet tokens kan kontrolleras med fältet `prompt_eval_count` i Ollamas svar när embeddings kommer på plats.
 
 ## Testmaterial
 
@@ -182,9 +186,9 @@ Uppgifterna om bilarna är förenklade och skrivna som testmaterial.
 mvn verify
 ```
 
-kör 21 tester med JUnit 6:
+kör 23 tester med JUnit 6:
 
-- **`ChunkerTest`** (10 tester): tom text, antal chunks, överlapp, högst 10 meningar per chunk, att ingen mening försvinner och att ingen chunk bara består av överlapp.
+- **`ChunkerTest`** (12 tester): tom text, en chunk för kort text, flera chunks för lång text, högst `maxChars` tecken per chunk, överlapp på högst `overlapChars` tecken, att ingen mening försvinner, att ingen chunk bara består av överlapp, att en lång mening inte delas och att ogiltiga gränser ger ett undantag.
 - **`CliAppTest`** (11 tester): vilka filändelser som godkänns.
 
 GitHub Actions (`.github/workflows/ci.yml`) kör `mvn verify` med Java 27 vid varje push till `main` och varje pull request. Importen till MongoDB testas inte där, eftersom `MONGO_URI` saknas i CI.
@@ -227,11 +231,17 @@ testdata/bilar/             testmaterial med biltema
 | #10 | `EmbeddingService` med Ollama och Jackson 3 | Björn |
 | #11 | README | Robban |
 | #12 | Menyval 2 och 3 redo för sökningarna | Robban |
+| #13 | README uppdaterad | Robban |
+| #14 | Återställ import och start av `CliApp` efter merge direkt till `main` | Robban |
+| #15 | `Chunker` efter antal tecken, och sökvägen sparas i dokumentet | Björn och Stefan |
+
+Hoppet över tomma filer och felaktiga sökvägar (Stefan) gick direkt till `main` utan PR.
 
 ## Kvar att göra
 
-- Hoppa över tomma filer och spara metadata (`fileName`, `path`, `importedAt`).
-- Spara chunks i MongoDB och justera storleken till 300–500 tokens.
+- Ta bort felsökningsutskriften `readFile har startat` i `DocumentImporter`.
+- Spara mer metadata (`fileName`, `importedAt`) och ersätt dokumentet när en fil med samma sökväg får nytt innehåll.
+- Spara chunks i MongoDB, och kontrollera storleken mot 300–500 tokens med `prompt_eval_count`.
 - Koppla ihop `Chunker` och `EmbeddingService` i importen, och skapa vektorindex i Atlas.
 - Fulltextsökning och vektorsökning med tydlig utskrift av träffar, kopplade till val 2 och 3.
 - Redis: cache med TTL, räknare med `INCR` och historik med `LPUSH` och `LTRIM`.

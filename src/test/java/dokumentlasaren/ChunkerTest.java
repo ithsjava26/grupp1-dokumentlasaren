@@ -11,6 +11,9 @@ class ChunkerTest {
 
     private final Chunker chunker = new Chunker();
 
+    // En liten Chunker (högst 100 tecken, 20 tecken överlapp) så att korta testtexter delas i flera chunks
+    private final Chunker small = new Chunker(100, 20);
+
     // Bygger en text med n numrerade meningar: "Mening 1. Mening 2. ..."
     private static String sentences(int n) {
         List<String> list = new ArrayList<>();
@@ -43,7 +46,8 @@ class ChunkerTest {
     }
 
     @Test
-    void tioMeningarRymsIEnChunk() {
+    void kortTextRymsIEnChunk() {
+        // 10 meningar är ungefär 100 tecken, långt under standardgränsen 1400
         List<String> chunks = chunker.chunkText(sentences(10));
 
         assertEquals(1, chunks.size());
@@ -51,36 +55,40 @@ class ChunkerTest {
     }
 
     @Test
-    void elvaMeningarGerTvaChunks() {
-        List<String> chunks = chunker.chunkText(sentences(11));
+    void textOverGransenGerFleraChunks() {
+        List<String> chunks = small.chunkText(sentences(20));
 
-        assertEquals(2, chunks.size());
+        assertTrue(chunks.size() > 1, "Väntade flera chunks, fick " + chunks.size());
     }
 
     @Test
-    void sistaMeningenUpprepasForstINastaChunk() {
-        List<String> chunks = chunker.chunkText(sentences(25));
+    void ingenChunkArLangreAnGransen() {
+        List<String> chunks = small.chunkText(sentences(47));
 
-        for (int i = 0; i < chunks.size() - 1; i++) {
-            List<String> current = sentencesIn(chunks.get(i));
-            List<String> next = sentencesIn(chunks.get(i + 1));
-            assertEquals(current.getLast(), next.getFirst(),
-                    "Chunk " + (i + 1) + " ska börja med sista meningen i chunk " + i);
+        for (String chunk : chunks) {
+            assertTrue(chunk.length() <= 100, "För lång chunk (" + chunk.length() + " tecken): " + chunk);
         }
     }
 
     @Test
-    void ingenChunkHarFlerAnTioMeningar() {
-        List<String> chunks = chunker.chunkText(sentences(47));
+    void nastaChunkBorjarMedSlutetAvForegaende() {
+        List<String> chunks = small.chunkText(sentences(47));
 
-        for (String chunk : chunks) {
-            assertTrue(sentencesIn(chunk).size() <= 10, "För många meningar: " + chunk);
+        for (int i = 0; i < chunks.size() - 1; i++) {
+            List<String> current = sentencesIn(chunks.get(i));
+            List<String> next = sentencesIn(chunks.get(i + 1));
+            int start = current.indexOf(next.getFirst());
+            assertTrue(start > 0, "Chunk " + (i + 1) + " ska börja med en mening från slutet av chunk " + i);
+
+            // Överlappet är meningarna från start till slutet av chunken, och får vara högst 20 tecken
+            String overlap = String.join("", current.subList(start, current.size()));
+            assertTrue(overlap.length() <= 20, "För stort överlapp: " + overlap);
         }
     }
 
     @Test
     void ingenMeningForsvinner() {
-        List<String> chunks = chunker.chunkText(sentences(47));
+        List<String> chunks = small.chunkText(sentences(47));
         String allText = String.join(" ", chunks);
 
         for (int i = 1; i <= 47; i++) {
@@ -90,10 +98,31 @@ class ChunkerTest {
 
     @Test
     void ingenChunkBestarBaraAvOverlapp() {
-        // 19 meningar: chunk 0 = 1–10, chunk 1 = 10–19. Ingen tredje chunk med bara mening 19.
-        List<String> chunks = chunker.chunkText(sentences(19));
+        List<String> chunks = small.chunkText(sentences(47));
 
-        assertEquals(2, chunks.size());
+        for (int i = 0; i < chunks.size() - 1; i++) {
+            List<String> current = sentencesIn(chunks.get(i));
+            List<String> next = sentencesIn(chunks.get(i + 1));
+            assertFalse(current.contains(next.getLast()),
+                    "Chunk " + (i + 1) + " innehåller inget nytt");
+        }
+    }
+
+    @Test
+    void langMeningDelasInte() {
+        // En mening längre än gränsen hamnar hel i en egen chunk
+        String longSentence = "Den här meningen är mycket längre än hundra tecken eftersom den beskriver "
+                + "en bil med många detaljer om motor och växellåda.";
+
+        List<String> chunks = small.chunkText("Kort mening. " + longSentence + " Sista meningen.");
+
+        assertTrue(chunks.contains(longSentence));
+    }
+
+    @Test
+    void ogiltigaVardenGerUndantag() {
+        assertThrows(IllegalArgumentException.class, () -> new Chunker(0, 0));
+        assertThrows(IllegalArgumentException.class, () -> new Chunker(100, 100));
     }
 
     @Test
