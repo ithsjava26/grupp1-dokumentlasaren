@@ -24,16 +24,47 @@ public class CliApp {
     // Kopplingen till Stefans kod: ett objekt av DocumentImporter som importFile() anropar
     private final DocumentImporter importer = new DocumentImporter();
 
-    public void run() {
+    // Ingången till programmet: användaren väljer läge. När ett läge avslutas
+    // kommer man tillbaka hit, och "e" här avslutar hela programmet.
+    public void start() {
+        boolean running = true;
+
+        do {
+            printModeMenu();
+            String val = IO.readln("Välj läge: ");
+            if (val == null) {
+                IO.println("Inmatningen tog slut, programmet avslutas");
+                running = false;
+                continue;
+            }
+            val = val.trim();
+
+            switch (val) {
+                case "1" -> runSimple();   // Demoflödet, byggs inför demon
+                case "2" -> runAdvanced(); // Alla menyval vi byggt hittills
+                case "e" -> {
+                    IO.println("Avslutar programmet");
+                    running = false;
+                }
+                default -> IO.println("Ogiltigt val: '" + val + "'. Välj 1, 2 eller e.");
+            }
+        } while (running);
+    }
+
+    // Enkelt läge: import, sökning och träffar i ett och samma flöde. Inte byggt än.
+    private void runSimple() {
+        IO.println("Enkelt läge är inte klart än. Välj 2 för debugläget.");
+    }
+
+    // Debugläge (avancerat): varje del har ett eget menyval. "e" går tillbaka till lägesvalet.
+    private void runAdvanced() {
         boolean running = true;
 
         do {
             printMenu();
             String val = IO.readln("Välj menyalternativ: ");
             if (val == null) {
-                IO.println("Inmatningen tog slut, programmet avslutas");
-                running = false;
-                continue;
+                return; // start() läser också null och avslutar programmet
             }
             val = val.trim(); // trim() ger en ny sträng, så resultatet måste sparas i val
 
@@ -43,8 +74,8 @@ public class CliApp {
                 case "4", "5", "6" -> IO.println("Inte klar än"); // Historik, kör om och statistik (Redis)
                 case "3" -> vectorSearch();   // Vektorsökning (Björn kopplar in sökningen)
                 case "e" -> {
-                    IO.println("Avslutar programmet");
-                    running = false; // Avsluta programmet
+                    IO.println("Tillbaka till lägesvalet");
+                    running = false; // Tillbaka till start()
                 }
                 default -> IO.println("Ogiltigt val: '" + val + "'. Välj 1-6 eller e.");
             }
@@ -151,9 +182,20 @@ public class CliApp {
 
 
 
-    private static void printMenu() {
+    private static void printModeMenu() {
         String menyText = """
                 BilDokument Inläsaren
+                ====================
+                1. Enkelt läge
+                2. Debugläge (avancerat)
+                e. Avsluta
+                """;
+        IO.println(menyText);
+    }
+
+    private static void printMenu() {
+        String menyText = """
+                Debugläge (avancerat)
                 ====================
                 1. Läs in fil eller katalog (.txt och .md)
                 2. Fulltextsökning
@@ -161,7 +203,7 @@ public class CliApp {
                 4. Historik (senaste sökningar)
                 5. Kör om en sökning från historiken
                 6. Statistik
-                e. Avsluta
+                e. Tillbaka
                 """;
         IO.println(menyText);
     }

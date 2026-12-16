@@ -4,10 +4,12 @@ import com.mongodb.MongoException;
 
 public class Main {
     public static void main(String[] args) {
-        try (MongoConnection mongo = new MongoConnection()) {
+        try (MongoConnection mongo = new MongoConnection();
+             RedisConnection redis = new RedisConnection()) {
             mongo.ping();
             System.out.println("Ansluten till Atlas, databas: " + mongo.getDatabase().getName());
-            new CliApp().run();
+            System.out.println("Ansluten till Redis: " + redis.ping());
+            new CliApp().start();
         } catch (IllegalStateException e) {
             System.err.println(e.getMessage());
         } catch (MongoException e) {
