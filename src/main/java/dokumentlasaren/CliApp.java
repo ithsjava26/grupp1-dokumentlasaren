@@ -79,8 +79,9 @@ public class CliApp {
             switch (val) {
                 case "1" -> importPath();     // Import av fil eller katalog
                 case "2" -> fullTextSearch(); // Fulltextsökning (Stefan kopplar in sökningen)
-                case "4", "5", "6" -> IO.println("Inte klar än"); // Historik, kör om och statistik (Redis)
                 case "3" -> vectorSearch();   // Vektorsökning (Björn kopplar in sökningen)
+                case "4", "5" -> IO.println("Inte klar än"); // Historik och kör om (Redis)
+                case "6" -> showStats();
                 case "e" -> {
                     IO.println("Tillbaka till lägesvalet");
                     running = false; // Tillbaka till start()
@@ -190,6 +191,15 @@ public class CliApp {
         IO.println("Vektorsökning är inte klar än: '" + query.strip() + "'");
     }
 
+    // Val 6: visar antal sökningar. Läser bara räknaren, ökar den inte.
+    private void showStats() {
+        String rakna = redis.get("stats:searches");
+        if (rakna == null) {
+            IO.println("Inga sökningar registrerade");
+            return;
+        }
+        IO.println("Antal sökningar: " + rakna);
+    }
 
     private static void printModeMenu() {
         String menyText = """
