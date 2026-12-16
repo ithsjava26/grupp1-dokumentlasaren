@@ -97,7 +97,7 @@ public class CliApp {
      * Visar de senaste sökningarna
      */
     private void showHistory() {
-        List<String> historik = redis.lrange("recent:queries", 0,9);
+        List<String> historik = redis.lrange("recent:queries", 0, 9);
         if (historik.isEmpty()) {
             IO.println("Ingen historik finns ännu");
             return;
@@ -217,8 +217,8 @@ public class CliApp {
 
     /**
      * Menyval 3
-     * Frågar efter en fråga och visar träffarna.
-     * Själva sökningen byggs av Björn (VectorSearch); här finns bara inmatningen.
+     * Frågar efter en fråga och skickar den vidare till runVectorSearch.
+     * En tom fråga söks inte.
      */
     private void vectorSearch() {
         String query = IO.readln("Fråga: ");
@@ -226,10 +226,21 @@ public class CliApp {
             IO.println("Ingen fråga angiven");
             return;
         }
-        redis.incr("stats:searches");                 // Menyval 6: räknar sökningen
-        redis.lpush("recent:queries", query.strip()); // Menyval 4: sparar frågan först i historiken
-        redis.ltrim("recent:queries", 0, 9);          // Menyval 4: behåller de 10 senaste
-        IO.println("Vektorsökning är inte klar än: '" + query.strip() + "'");
+        runVectorSearch(query.strip());
+    }
+
+    /**
+     * Kör en vektorsökning med en färdig fråga.
+     * Anropas av menyval 3 och senare av menyval 5 (kör om från historiken).
+     * Själva sökningen byggs av Björn (VectorSearch); här finns bara räknaren och historiken.
+     *
+     * @param query frågan, redan utan blanksteg i början och slutet
+     */
+    private void runVectorSearch(String query) {
+        redis.incr("stats:searches");         // Menyval 6: räknar sökningen
+        redis.lpush("recent:queries", query); // Menyval 4: sparar frågan först i historiken
+        redis.ltrim("recent:queries", 0, 9);  // Menyval 4: behåller de 10 senaste
+        IO.println("Vektorsökning är inte klar än: '" + query + "'");
     }
 
     /**
