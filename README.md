@@ -13,7 +13,7 @@ En Java-CLI som läser in textdokument (`.txt` och `.md`) till MongoDB. Målet �
 | Uppdelning av text i chunks (`Chunker`) | Påbörjad: delar texten efter antal tecken men sparar ännu inte i MongoDB |
 | Embeddings med Ollama (bge-m3) | Påbörjad: `EmbeddingService` hämtar en vektor per text men används ännu inte |
 | Fulltextsökning och vektorsökning | Inte påbörjad |
-| Redis: cache, räknare och historik | Påbörjad: räknar sökningar (`stats:searches`, val 6) och sparar de 10 senaste frågorna (`recent:queries`, val 4); kör om (val 5) och cache återstår |
+| Redis: cache, räknare och historik | Påbörjad: räknar sökningar (`stats:searches`, val 6) och sparar de 10 senaste frågorna (`recent:queries`, val 4); kör om (val 5) är påbörjad och cache återstår |
 
 ## Krav
 
@@ -139,7 +139,7 @@ Main ──► CliApp ──► DocumentImporter ──► MongoDB Atlas (gruppa
 ```
 
 - **`Main`** ansluter till Atlas och Redis, kontrollerar båda med en ping och startar `CliApp` med Redis-klienten. Båda anslutningarna stängs när programmet avslutas. Når programmet inte Atlas eller Redis skrivs ett kort felmeddelande i stället för en stacktrace.
-- **`CliApp`** är menyn. Den börjar med lägesvalet (`start`), där val 1 är enkelt läge (`runSimple`) och val 2 debugläget (`runAdvanced`). Den avgör vilka filer som ska importeras: en fil, eller alla `.txt` och `.md` direkt i en katalog (inte underkataloger). Val 2 (`fullTextSearch`) och val 3 (`vectorSearch`) tar emot sökningen och anropar sökklasserna när de finns. Varje sökning räknas med `INCR` på `stats:searches` och sparas med `LPUSH` och `LTRIM` i listan `recent:queries`. Val 4 (`showHistory`) läser listan med `LRANGE`, och val 6 (`showStats`) läser räknaren med `GET`.
+- **`CliApp`** är menyn. Den börjar med lägesvalet (`start`), där val 1 är enkelt läge (`runSimple`) och val 2 debugläget (`runAdvanced`). Den avgör vilka filer som ska importeras: en fil, eller alla `.txt` och `.md` direkt i en katalog (inte underkataloger). Val 2 (`fullTextSearch`) och val 3 (`vectorSearch`) tar emot sökningen och anropar sökklasserna när de finns. Fulltextsökningen är delad i två: `fullTextSearch` läser och kontrollerar frågan, och `runFullTextSearch` söker med en färdig fråga, så att val 5 kan köra om en fråga från historiken utan att fråga igen. Varje sökning räknas med `INCR` på `stats:searches` och sparas med `LPUSH` och `LTRIM` i listan `recent:queries`. Val 4 (`showHistory`) läser listan med `LRANGE`, och val 6 (`showStats`) läser räknaren med `GET`.
 - **`DocumentImporter`** importerar en fil i taget: läser innehållet, hoppar över tomma filer, räknar SHA-256 och sparar dokumentet med sin sökväg om det inte redan finns. Efter sparandet läses dokumentet tillbaka för att kontrollera att innehållet kom fram.
 - **`MongoConnection`** läser `MONGO_URI` och öppnar databasen `grupparbete`.
 - **`RedisConnection`** ansluter till Redis på `localhost:6379` med Jedis (`RedisClient`) och lämnar klienten till `CliApp`.
@@ -276,6 +276,8 @@ testdata/bilar/             testmaterial med biltema
 | #19 | Räknaren `stats:searches` ökar vid varje sökning | Robban |
 | #20 | Val 6 visar antal sökningar | Robban |
 | #21 | Historik i `recent:queries`, visas i val 4 | Robban |
+| #22 | Tydligt felmeddelande när Redis inte är igång | Robban |
+| #23 | Fulltextsökningen delas i `fullTextSearch` och `runFullTextSearch`, förberedelse för val 5 | Robban |
 
 Hoppet över tomma filer och felaktiga sökvägar (Stefan) gick direkt till `main` utan PR.
 
