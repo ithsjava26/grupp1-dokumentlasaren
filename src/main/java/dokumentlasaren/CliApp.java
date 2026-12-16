@@ -174,6 +174,7 @@ public class CliApp {
             IO.println("Ingen fråga angiven");
             return;
         }
+        redis.incr("stats:searches"); // En gemensam räknare för alla sökningar
         IO.println("Fulltextsökning är inte klar än: '" + query.strip() + "'");
     }
 
@@ -185,9 +186,9 @@ public class CliApp {
             IO.println("Ingen fråga angiven");
             return;
         }
+        redis.incr("stats:searches"); // En gemensam räknare för alla sökningar
         IO.println("Vektorsökning är inte klar än: '" + query.strip() + "'");
     }
-
 
 
     private static void printModeMenu() {
