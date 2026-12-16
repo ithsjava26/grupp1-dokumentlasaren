@@ -239,7 +239,6 @@ Hoppet över tomma filer och felaktiga sökvägar (Stefan) gick direkt till `mai
 
 ## Kvar att göra
 
-- Ta bort felsökningsutskriften `readFile har startat` i `DocumentImporter`.
 - Spara mer metadata (`fileName`, `importedAt`) och ersätt dokumentet när en fil med samma sökväg får nytt innehåll.
 - Spara chunks i MongoDB, och kontrollera storleken mot 300–500 tokens med `prompt_eval_count`.
 - Koppla ihop `Chunker` och `EmbeddingService` i importen, och skapa vektorindex i Atlas.
