@@ -6,6 +6,8 @@ import com.mongodb.client.MongoCollection;
 import com.mongodb.client.MongoDatabase;
 import com.mongodb.client.model.Indexes;
 import org.bson.Document;
+import com.mongodb.client.model.SearchIndexModel;
+import com.mongodb.client.model.SearchIndexType;
 
 import java.util.List;
 
@@ -37,7 +39,11 @@ public final class  MongoConnection implements AutoCloseable {
 
         //Startar vectorindex-funktionen i Atlas
         //Kontroll om indexet redan finns
+        if (!this.database.listCollectionNames().into(new java.util.ArrayList<>()).contains("chunks"))
+            this.database.createCollection("chunks");
+
         MongoCollection<Document> chunksCollection = this.database.getCollection("chunks");
+
         String vectorIndexName = "vector_index";
         boolean indexExists = false;
         for (Document index : chunksCollection.listSearchIndexes()) {
@@ -52,8 +58,13 @@ public final class  MongoConnection implements AutoCloseable {
                     .append("numDimensions", 1024)
                     .append("similarity", "cosine");
 
-            Document definition = new Document("type", "vectorSearch")
-            .append("fields", List.of(vectorField));
+            Document definition = new Document("fields", List.of(vectorField));
+
+            SearchIndexModel model = new SearchIndexModel(
+                    vectorIndexName,
+                    definition,
+                    SearchIndexType.vectorSearch()
+            );
 
             chunksCollection.createSearchIndex(vectorIndexName, definition);
         }
