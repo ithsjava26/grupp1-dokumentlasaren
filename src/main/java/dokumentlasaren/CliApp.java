@@ -189,8 +189,8 @@ public class CliApp {
 
     /**
      * Menyval 2
-     * Frågar efter ord eller en fras och visar träffarna.
-     * Själva sökningen byggs av Stefan (FullTextSearch); här finns bara inmatningen.
+     * Frågar efter ord eller en fras och skickar den vidare till runFullTextSearch.
+     * En tom fråga söks inte.
      */
     private void fullTextSearch() {
         String query = IO.readln("Fråga: ");
@@ -198,10 +198,21 @@ public class CliApp {
             IO.println("Ingen fråga angiven");
             return;
         }
-        redis.incr("stats:searches");                 // Menyval 6: räknar sökningen
-        redis.lpush("recent:queries", query.strip()); // Menyval 4: sparar frågan först i historiken
-        redis.ltrim("recent:queries", 0, 9);          // Menyval 4: behåller de 10 senaste
-        IO.println("Fulltextsökning är inte klar än: '" + query.strip() + "'");
+        runFullTextSearch(query.strip());
+    }
+
+    /**
+     * Kör en fulltextsökning med en färdig fråga.
+     * Anropas av menyval 2 och senare av menyval 5 (kör om från historiken).
+     * Själva sökningen byggs av Stefan (FullTextSearch); här finns bara räknaren och historiken.
+     *
+     * @param query frågan, redan utan blanksteg i början och slutet
+     */
+    private void runFullTextSearch(String query) {
+        redis.incr("stats:searches");         // Menyval 6: räknar sökningen
+        redis.lpush("recent:queries", query); // Menyval 4: sparar frågan först i historiken
+        redis.ltrim("recent:queries", 0, 9);  // Menyval 4: behåller de 10 senaste
+        IO.println("Fulltextsökning är inte klar än: '" + query + "'");
     }
 
     /**
