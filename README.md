@@ -7,13 +7,13 @@ En Java-CLI som läser in textdokument (`.txt` och `.md`) till MongoDB. Målet �
 | Del | Status |
 | --- | --- |
 | Anslutning till MongoDB Atlas | Klar |
-| Meny i terminalen (`CliApp`) | Klar: import fungerar, val 2 och 3 frågar efter en sökning, val 4–6 svarar "Inte klar än" |
+| Meny i terminalen (`CliApp`) | Klar: lägesval vid start (enkelt läge och debugläge), import fungerar, val 2 och 3 frågar efter en sökning, val 4–6 svarar "Inte klar än" |
 | Import av en fil eller en katalog | Klar: sparar sökvägen, hoppar över tomma filer och kontrollerar att dokumentet sparats |
 | Dubblettkontroll med SHA-256 | Klar |
 | Uppdelning av text i chunks (`Chunker`) | Påbörjad: delar texten efter antal tecken men sparar ännu inte i MongoDB |
 | Embeddings med Ollama (bge-m3) | Påbörjad: `EmbeddingService` hämtar en vektor per text men används ännu inte |
 | Fulltextsökning och vektorsökning | Inte påbörjad |
-| Redis: cache, räknare och historik | Inte påbörjad |
+| Redis: cache, räknare och historik | Påbörjad: ansluter vid start och räknar sökningar i `stats:searches`; historik, statistik i val 6 och cache återstår |
 
 ## Krav
 
@@ -21,7 +21,7 @@ En Java-CLI som läser in textdokument (`.txt` och `.md`) till MongoDB. Målet �
 - Maven 3.9
 - Miljövariabeln `MONGO_URI` med adressen till Atlas-klustret
 - Ollama med modellen `bge-m3` (`ollama pull bge-m3`) för embeddings
-- Senare: Redis i Docker
+- Redis i Docker på `localhost:6379`: `docker run -d --name redis -p 6379:6379 redis`
 
 Beroenden i `pom.xml`: MongoDB-drivrutinen, Jedis (Redis), Jackson 3 (JSON mot Ollama), SLF4J och JUnit 6.
 
@@ -61,11 +61,22 @@ mvn compile exec:java -Dexec.mainClass=dokumentlasaren.Main
 
 ## Användning
 
-Programmet ansluter till Atlas och visar en meny:
+Programmet ansluter till Atlas och Redis och frågar först vilket läge som ska användas:
 
 ```
 Ansluten till Atlas, databas: grupparbete
+Ansluten till Redis: PONG
 BilDokument Inläsaren
+====================
+1. Enkelt läge
+2. Debugläge (avancerat)
+e. Avsluta
+```
+
+Enkelt läge ska samla import, sökning och träffar i ett flöde inför demon, men är inte byggt än. Debugläget har ett menyval för varje del, och `e` går tillbaka till lägesvalet:
+
+```
+Debugläge (avancerat)
 ====================
 1. Läs in fil eller katalog (.txt och .md)
 2. Fulltextsökning
@@ -73,7 +84,7 @@ BilDokument Inläsaren
 4. Historik (senaste sökningar)
 5. Kör om en sökning från historiken
 6. Statistik
-e. Avsluta
+e. Tillbaka
 ```
 
 Välj `1` och skriv en sökväg till en fil eller en katalog. Sökvägen räknas från projektmappen:
@@ -102,22 +113,24 @@ Fråga: vilken bil kan tankas med sprit?
 Vektorsökning är inte klar än: 'vilken bil kan tankas med sprit?'
 ```
 
-En tom sökning ger "Ingen fråga angiven". Val 4–6 svarar "Inte klar än" tills Redis är byggt.
+En tom sökning ger "Ingen fråga angiven". Varje sökning som inte är tom ökar räknaren `stats:searches` i Redis med 1. Val 4–6 svarar "Inte klar än" tills historiken och statistiken är byggda.
 
 ## Arkitektur
 
 ```
 Main ──► CliApp ──► DocumentImporter ──► MongoDB Atlas (grupparbete.bilar)
           │
+          ├─ sökning ──► Redis (räknaren stats:searches; senare cache och historik)
+          │
           └─ senare: Chunker ──► EmbeddingService ──► Ollama (bge-m3)
                                  └──► MongoDB (chunks)
-                     sökning ──► Redis (cache, räknare, historik)
 ```
 
-- **`Main`** ansluter till Atlas, kontrollerar anslutningen med en ping och startar `CliApp`.
-- **`CliApp`** är menyn. Den avgör vilka filer som ska importeras: en fil, eller alla `.txt` och `.md` direkt i en katalog (inte underkataloger). Val 2 (`fullTextSearch`) och val 3 (`vectorSearch`) tar emot sökningen och anropar sökklasserna när de finns.
+- **`Main`** ansluter till Atlas och Redis, kontrollerar båda med en ping och startar `CliApp` med Redis-klienten. Båda anslutningarna stängs när programmet avslutas.
+- **`CliApp`** är menyn. Den börjar med lägesvalet (`start`), där val 1 är enkelt läge (`runSimple`) och val 2 debugläget (`runAdvanced`). Den avgör vilka filer som ska importeras: en fil, eller alla `.txt` och `.md` direkt i en katalog (inte underkataloger). Val 2 (`fullTextSearch`) och val 3 (`vectorSearch`) tar emot sökningen och anropar sökklasserna när de finns. Varje sökning räknas med `INCR` på nyckeln `stats:searches`.
 - **`DocumentImporter`** importerar en fil i taget: läser innehållet, hoppar över tomma filer, räknar SHA-256 och sparar dokumentet med sin sökväg om det inte redan finns. Efter sparandet läses dokumentet tillbaka för att kontrollera att innehållet kom fram.
 - **`MongoConnection`** läser `MONGO_URI` och öppnar databasen `grupparbete`.
+- **`RedisConnection`** ansluter till Redis på `localhost:6379` med Jedis (`RedisClient`) och lämnar klienten till `CliApp`.
 - **`Chunker`** delar en text i chunks på högst 1 400 tecken med 180 tecken överlapp. Den används ännu inte av importen.
 - **`EmbeddingService`** skickar en text som JSON till Ollama (`http://localhost:11434/api/embed`, modell `bge-m3`) och returnerar vektorn som `List<Double>` med 1024 tal. Den ska användas vid import (en vektor per chunk) och vid vektorsökning (en vektor för frågan), men anropas ännu inte.
 
@@ -199,7 +212,8 @@ GitHub Actions (`.github/workflows/ci.yml`) kör `mvn verify` med Java 27 vid va
 src/main/java/dokumentlasaren/
 ├── Main.java               startar programmet och CliApp
 ├── MongoConnection.java    MONGO_URI → databasen grupparbete
-├── CliApp.java             menyn, valet av filer och inmatning av sökningar
+├── RedisConnection.java    Redis på localhost:6379
+├── CliApp.java             lägesval, menyn, valet av filer och inmatning av sökningar
 ├── DocumentImporter.java   läser en fil, SHA-256, sparar i bilar
 ├── Chunker.java            delar text i chunks
 └── EmbeddingService.java   hämtar en vektor från Ollama (bge-m3)
@@ -234,6 +248,9 @@ testdata/bilar/             testmaterial med biltema
 | #13 | README uppdaterad | Robban |
 | #14 | Återställ import och start av `CliApp` efter merge direkt till `main` | Robban |
 | #15 | `Chunker` efter antal tecken, och sökvägen sparas i dokumentet | Björn och Stefan |
+| #16 | `ChunkerTest` för den nya `Chunker` (CI grön igen) och README | Robban |
+| #17 | Lägesval vid start och anslutning till Redis | Robban |
+| #18 | `CliApp` får Redis-klienten från `Main` | Robban |
 
 Hoppet över tomma filer och felaktiga sökvägar (Stefan) gick direkt till `main` utan PR.
 
@@ -243,5 +260,6 @@ Hoppet över tomma filer och felaktiga sökvägar (Stefan) gick direkt till `mai
 - Spara chunks i MongoDB, och kontrollera storleken mot 300–500 tokens med `prompt_eval_count`.
 - Koppla ihop `Chunker` och `EmbeddingService` i importen, och skapa vektorindex i Atlas.
 - Fulltextsökning och vektorsökning med tydlig utskrift av träffar, kopplade till val 2 och 3.
-- Redis: cache med TTL, räknare med `INCR` och historik med `LPUSH` och `LTRIM`.
+- Redis: visa räknaren i val 6, historik med `LPUSH` och `LTRIM` (val 4 och 5) och cache av sökresultat med TTL.
+- Enkelt läge: import, sökning och träffar i ett flöde inför demon.
 - Ta bort de gamla dokumenten i collection `documents`.
