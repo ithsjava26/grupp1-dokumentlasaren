@@ -1,6 +1,7 @@
 package dokumentlasaren;
 
 import com.mongodb.MongoException;
+import redis.clients.jedis.RedisClient;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -23,6 +24,13 @@ public class CliApp {
 
     // Kopplingen till Stefans kod: ett objekt av DocumentImporter som importFile() anropar
     private final DocumentImporter importer = new DocumentImporter();
+
+    // Redis-klienten från Main, används för räknare och historik
+    private final RedisClient redis;
+
+    public CliApp(RedisClient redis) {
+        this.redis = redis;
+    }
 
     // Ingången till programmet: användaren väljer läge. När ett läge avslutas
     // kommer man tillbaka hit, och "e" här avslutar hela programmet.

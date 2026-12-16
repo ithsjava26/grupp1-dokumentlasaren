@@ -9,7 +9,7 @@ public class Main {
             mongo.ping();
             System.out.println("Ansluten till Atlas, databas: " + mongo.getDatabase().getName());
             System.out.println("Ansluten till Redis: " + redis.ping());
-            new CliApp().start();
+            new CliApp(redis.getClient()).start();
         } catch (IllegalStateException e) {
             System.err.println(e.getMessage());
         } catch (MongoException e) {
