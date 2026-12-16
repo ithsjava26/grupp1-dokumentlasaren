@@ -7,13 +7,13 @@ En Java-CLI som läser in textdokument (`.txt` och `.md`) till MongoDB. Målet �
 | Del | Status |
 | --- | --- |
 | Anslutning till MongoDB Atlas | Klar |
-| Meny i terminalen (`CliApp`) | Klar: lägesval vid start (enkelt läge och debugläge), import fungerar, val 2 och 3 frågar efter en sökning, val 4–6 svarar "Inte klar än" |
+| Meny i terminalen (`CliApp`) | Klar: lägesval vid start (enkelt läge och debugläge), import fungerar, val 2 och 3 frågar efter en sökning, val 4 visar historiken, val 6 antalet sökningar och val 5 svarar "Inte klar än" |
 | Import av en fil eller en katalog | Klar: sparar sökvägen, hoppar över tomma filer och kontrollerar att dokumentet sparats |
 | Dubblettkontroll med SHA-256 | Klar |
 | Uppdelning av text i chunks (`Chunker`) | Påbörjad: delar texten efter antal tecken men sparar ännu inte i MongoDB |
 | Embeddings med Ollama (bge-m3) | Påbörjad: `EmbeddingService` hämtar en vektor per text men används ännu inte |
 | Fulltextsökning och vektorsökning | Inte påbörjad |
-| Redis: cache, räknare och historik | Påbörjad: ansluter vid start och räknar sökningar i `stats:searches`; historik, statistik i val 6 och cache återstår |
+| Redis: cache, räknare och historik | Påbörjad: räknar sökningar (`stats:searches`, val 6) och sparar de 10 senaste frågorna (`recent:queries`, val 4); kör om (val 5) och cache återstår |
 
 ## Krav
 
@@ -113,21 +113,33 @@ Fråga: vilken bil kan tankas med sprit?
 Vektorsökning är inte klar än: 'vilken bil kan tankas med sprit?'
 ```
 
-En tom sökning ger "Ingen fråga angiven". Varje sökning som inte är tom ökar räknaren `stats:searches` i Redis med 1. Val 4–6 svarar "Inte klar än" tills historiken och statistiken är byggda.
+En tom sökning ger "Ingen fråga angiven". Varje sökning som inte är tom räknas i Redis och sparas först i historiken, där de 10 senaste frågorna behålls. Val 4 visar historiken med den senaste överst, och val 6 visar antalet sökningar:
+
+```
+Välj menyalternativ: 4
+Senaste sökningarna:
+vilken bil kan tankas med sprit?
+BioPower
+
+Välj menyalternativ: 6
+Antal sökningar: 2
+```
+
+Finns ingen historik än skriver val 4 "Ingen historik finns ännu", och val 6 skriver "Inga sökningar registrerade" om ingen har sökt. Val 5 svarar "Inte klar än".
 
 ## Arkitektur
 
 ```
 Main ──► CliApp ──► DocumentImporter ──► MongoDB Atlas (grupparbete.bilar)
           │
-          ├─ sökning ──► Redis (räknaren stats:searches; senare cache och historik)
+          ├─ sökning ──► Redis (räknaren stats:searches, historiken recent:queries; senare cache)
           │
           └─ senare: Chunker ──► EmbeddingService ──► Ollama (bge-m3)
                                  └──► MongoDB (chunks)
 ```
 
-- **`Main`** ansluter till Atlas och Redis, kontrollerar båda med en ping och startar `CliApp` med Redis-klienten. Båda anslutningarna stängs när programmet avslutas.
-- **`CliApp`** är menyn. Den börjar med lägesvalet (`start`), där val 1 är enkelt läge (`runSimple`) och val 2 debugläget (`runAdvanced`). Den avgör vilka filer som ska importeras: en fil, eller alla `.txt` och `.md` direkt i en katalog (inte underkataloger). Val 2 (`fullTextSearch`) och val 3 (`vectorSearch`) tar emot sökningen och anropar sökklasserna när de finns. Varje sökning räknas med `INCR` på nyckeln `stats:searches`.
+- **`Main`** ansluter till Atlas och Redis, kontrollerar båda med en ping och startar `CliApp` med Redis-klienten. Båda anslutningarna stängs när programmet avslutas. Når programmet inte Atlas eller Redis skrivs ett kort felmeddelande i stället för en stacktrace.
+- **`CliApp`** är menyn. Den börjar med lägesvalet (`start`), där val 1 är enkelt läge (`runSimple`) och val 2 debugläget (`runAdvanced`). Den avgör vilka filer som ska importeras: en fil, eller alla `.txt` och `.md` direkt i en katalog (inte underkataloger). Val 2 (`fullTextSearch`) och val 3 (`vectorSearch`) tar emot sökningen och anropar sökklasserna när de finns. Varje sökning räknas med `INCR` på `stats:searches` och sparas med `LPUSH` och `LTRIM` i listan `recent:queries`. Val 4 (`showHistory`) läser listan med `LRANGE`, och val 6 (`showStats`) läser räknaren med `GET`.
 - **`DocumentImporter`** importerar en fil i taget: läser innehållet, hoppar över tomma filer, räknar SHA-256 och sparar dokumentet med sin sökväg om det inte redan finns. Efter sparandet läses dokumentet tillbaka för att kontrollera att innehållet kom fram.
 - **`MongoConnection`** läser `MONGO_URI` och öppnar databasen `grupparbete`.
 - **`RedisConnection`** ansluter till Redis på `localhost:6379` med Jedis (`RedisClient`) och lämnar klienten till `CliApp`.
@@ -151,6 +163,13 @@ Databas `grupparbete`, collection `bilar`. Ett dokument per importerad fil:
 
 `path` är sökvägen som användaren skrev. Planerat: mer metadata (`fileName`, `importedAt`) i varje dokument, och en collection `chunks` med `documentId`, `chunkIndex`, `text` och `embedding` (1024 tal från bge-m3).
 
+I Redis (lokalt, inte delat i gruppen):
+
+| Nyckel | Typ | Innehåll |
+| --- | --- | --- |
+| `stats:searches` | Sträng (tal) | Antal sökningar, ökas med `INCR` |
+| `recent:queries` | Lista | De 10 senaste frågorna, den senaste först |
+
 ## Felhantering och kantfall
 
 | Fall | Vad programmet gör | Status |
@@ -163,6 +182,9 @@ Databas `grupparbete`, collection `bilar`. Ett dokument per importerad fil:
 | Tom fil (0 byte eller bara blanksteg) | Skriver "Filen är tom." och sparar inget | Klar |
 | Uppdaterad fil (samma sökväg, nytt innehåll) | Sparas som ett nytt dokument | Kvar: sökvägen sparas nu, men det gamla dokumentet ersätts inte |
 | Sökväg inom citattecken | Skriver "Ogiltig sökväg" | Kvar |
+| `MONGO_URI` saknas | Skriver att miljövariabeln saknas och avslutar | Klar |
+| Atlas svarar inte | Skriver "Kunde inte nå Atlas: ..." och avslutar | Klar |
+| Redis är inte igång | Skriver "Kunde inte nå Redis: ... Är Docker igång?" och avslutar, utan stacktrace | Klar |
 
 ## Chunking
 
@@ -251,6 +273,9 @@ testdata/bilar/             testmaterial med biltema
 | #16 | `ChunkerTest` för den nya `Chunker` (CI grön igen) och README | Robban |
 | #17 | Lägesval vid start och anslutning till Redis | Robban |
 | #18 | `CliApp` får Redis-klienten från `Main` | Robban |
+| #19 | Räknaren `stats:searches` ökar vid varje sökning | Robban |
+| #20 | Val 6 visar antal sökningar | Robban |
+| #21 | Historik i `recent:queries`, visas i val 4 | Robban |
 
 Hoppet över tomma filer och felaktiga sökvägar (Stefan) gick direkt till `main` utan PR.
 
@@ -260,6 +285,6 @@ Hoppet över tomma filer och felaktiga sökvägar (Stefan) gick direkt till `mai
 - Spara chunks i MongoDB, och kontrollera storleken mot 300–500 tokens med `prompt_eval_count`.
 - Koppla ihop `Chunker` och `EmbeddingService` i importen, och skapa vektorindex i Atlas.
 - Fulltextsökning och vektorsökning med tydlig utskrift av träffar, kopplade till val 2 och 3.
-- Redis: visa räknaren i val 6, historik med `LPUSH` och `LTRIM` (val 4 och 5) och cache av sökresultat med TTL.
+- Redis: kör om en sökning från historiken (val 5) och cache av sökresultat med TTL.
 - Enkelt läge: import, sökning och träffar i ett flöde inför demon.
 - Ta bort de gamla dokumenten i collection `documents`.
