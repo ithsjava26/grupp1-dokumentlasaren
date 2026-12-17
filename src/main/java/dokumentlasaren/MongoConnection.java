@@ -26,11 +26,9 @@ public final class  MongoConnection implements AutoCloseable {
 
         this.client = MongoClients.create(uri);
         this.database = client.getDatabase(DATABASE);
-
-        createSearchIndexes();
     }
 
-    private void createSearchIndexes() {
+    public void createSearchIndexes() {
         //Startar funktionen för text-index i Atlas
         MongoCollection<Document> documentsCollection = this.database.getCollection("bilar");
         documentsCollection.createIndex(Indexes.compoundIndex(
