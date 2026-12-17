@@ -32,7 +32,7 @@ public final class  MongoConnection implements AutoCloseable {
         //Startar funktionen för text-index i Atlas
         MongoCollection<Document> documentsCollection = this.database.getCollection("bilar");
         documentsCollection.createIndex(Indexes.compoundIndex(
-                Indexes.text("fileName"),
+                Indexes.text("path"),
                 Indexes.text("content")));
 
         //Startar vectorindex-funktionen i Atlas
