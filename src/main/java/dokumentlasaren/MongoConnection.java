@@ -13,7 +13,8 @@ import java.util.List;
 
 public final class  MongoConnection implements AutoCloseable {
 
-    private static final String DATABASE = "grupparbete";
+    private static final String DATABASE_NAME = "grupparbete";
+    private static final String CHUNKS_COLLECTION = "chunks";
 
     private final MongoClient client;
     private final MongoDatabase database;
@@ -25,7 +26,7 @@ public final class  MongoConnection implements AutoCloseable {
             throw new IllegalStateException("MONGO_URI saknas.");
 
         this.client = MongoClients.create(uri);
-        this.database = client.getDatabase(DATABASE);
+        this.database = client.getDatabase(DATABASE_NAME);
     }
 
     public void createSearchIndexes() {
@@ -37,10 +38,11 @@ public final class  MongoConnection implements AutoCloseable {
 
         //Startar vectorindex-funktionen i Atlas
         //Kontroll om indexet redan finns
-        if (!this.database.listCollectionNames().into(new java.util.ArrayList<>()).contains("chunks"))
-            this.database.createCollection("chunks");
 
-        MongoCollection<Document> chunksCollection = this.database.getCollection("chunks");
+        if (!this.database.listCollectionNames().into(new java.util.ArrayList<>()).contains(CHUNKS_COLLECTION))
+            this.database.createCollection(CHUNKS_COLLECTION);
+
+        MongoCollection<Document> chunksCollection = this.database.getCollection(CHUNKS_COLLECTION);
 
         String vectorIndexName = "vector_index";
         boolean indexExists = false;
@@ -64,7 +66,7 @@ public final class  MongoConnection implements AutoCloseable {
                     SearchIndexType.vectorSearch()
             );
 
-            chunksCollection.createSearchIndex(vectorIndexName, definition);
+            chunksCollection.createSearchIndexes(List.of(model));
         }
 
     }
