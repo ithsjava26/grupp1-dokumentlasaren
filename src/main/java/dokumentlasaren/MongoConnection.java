@@ -15,6 +15,7 @@ public final class  MongoConnection implements AutoCloseable {
     public MongoConnection ()  {
 
         String uri = System.getenv("MONGO_URI");
+        System.out.println("MongoDB-adress: " + uri);
         if (uri == null || uri.isBlank())
             throw new IllegalStateException("MONGO_URI saknas.");
 
