@@ -39,10 +39,10 @@ public class Chunker {
 
                 while (sentenceIndex < sentences.size()) {
                     String sentence = sentences.get(sentenceIndex);
-                    if (currentChunk.length() > 0 && currentChunk.length() + 1 + sentence.length() > maxChars)
+                    if (!currentChunk.isEmpty() && currentChunk.length() + 1 + sentence.length() > maxChars)
                         break;
 
-                    if (currentChunk.length() > 0)
+                    if (!currentChunk.isEmpty())
                         currentChunk.append(" ");
 
                     currentChunk.append(sentence);
@@ -54,29 +54,21 @@ public class Chunker {
                 if (sentenceIndex == sentences.size())
                     break;
 
-                int overlapCount = 0;
-                int nextStart = sentenceIndex;
-
-                while (nextStart - 1 > i && overlapCount + sentences.get(nextStart - 1).length() <= overlapChars) {
-                    nextStart--;
-                    overlapCount += sentences.get(nextStart).length();
-                }
-
-                i =  nextStart;
+                i = getNextStart(sentenceIndex, i, sentences);
 
             }
-
-//            for (int i = 0; i < sentences.size(); i+=step) {
-//                int end = Math.min(i + sentencesPerChunk, sentences.size());
-//
-//                List<String> chunkedSentences = sentences.subList(i, end);
-//                chunks.add(String.join(" ", chunkedSentences));
-//
-//                if (end == sentences.size())
-//                    break;
-//            }
-
         return chunks;
+    }
+
+    private int getNextStart(int sentenceIndex, int i, List<String> sentences) {
+        int overlapCount = 0;
+        int nextStart = sentenceIndex;
+
+        while (nextStart - 1 > i && overlapCount + sentences.get(nextStart - 1).length() <= overlapChars) {
+            nextStart--;
+            overlapCount += sentences.get(nextStart).length();
+        }
+        return nextStart;
     }
 
 }
