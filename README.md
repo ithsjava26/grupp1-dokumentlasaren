@@ -8,7 +8,7 @@ En Java-CLI som läser in dokument (`.txt`, `.md` och `.pdf`) till MongoDB. Mål
 | --- | --- |
 | Anslutning till MongoDB Atlas | Klar |
 | Meny i terminalen (`CliApp`) | Klar: lägesval vid start, enkelt läge som kör hela kedjan för en fråga, och debugläget med import (val 1), fulltextsökning (val 2), vektorsökning (val 3), historik (val 4), kör om en sökning (val 5) och statistik (val 6) |
-| Import av en fil eller en katalog | Klar: sparar sökvägen, hoppar över tomma filer, uppdaterar en ändrad fil och kontrollerar att dokumentet sparats |
+| Import av en fil eller en katalog | Klar: läser `.txt`, `.md` och `.pdf` (PDFBox), sparar sökvägen, hoppar över tomma filer, uppdaterar en ändrad fil och kontrollerar att dokumentet sparats |
 | Dubblettkontroll med SHA-256 | Klar |
 | Uppdelning av text i chunks (`Chunker`) | Klar: varje fil delas i chunks som sparas i `chunks` |
 | Embeddings med Ollama (bge-m3) | Klar: varje chunk får en vektor med 1024 tal vid import, och frågan i val 3 blir en vektor |
