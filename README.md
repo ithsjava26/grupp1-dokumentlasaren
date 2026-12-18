@@ -7,12 +7,13 @@ En Java-CLI som läser in textdokument (`.txt` och `.md`) till MongoDB. Målet �
 | Del | Status |
 | --- | --- |
 | Anslutning till MongoDB Atlas | Klar |
-| Meny i terminalen (`CliApp`) | Klar: lägesval vid start (enkelt läge och debugläge), import fungerar, val 2 och 3 frågar efter en sökning, val 4 visar historiken, val 6 antalet sökningar och val 5 svarar "Inte klar än" |
-| Import av en fil eller en katalog | Klar: sparar sökvägen, hoppar över tomma filer och kontrollerar att dokumentet sparats |
+| Meny i terminalen (`CliApp`) | Klar: lägesval vid start (enkelt läge och debugläge), import (val 1), fulltextsökning (val 2), vektorsökning (val 3), historik (val 4) och statistik (val 6); val 5 svarar "Inte klar än" |
+| Import av en fil eller en katalog | Klar: sparar sökvägen, hoppar över tomma filer, uppdaterar en ändrad fil och kontrollerar att dokumentet sparats |
 | Dubblettkontroll med SHA-256 | Klar |
-| Uppdelning av text i chunks (`Chunker`) | Påbörjad: delar texten efter antal tecken men sparar ännu inte i MongoDB |
-| Embeddings med Ollama (bge-m3) | Påbörjad: `EmbeddingService` hämtar en vektor per text men används ännu inte |
-| Fulltextsökning och vektorsökning | Inte påbörjad |
+| Uppdelning av text i chunks (`Chunker`) | Klar: varje fil delas i chunks som sparas i `chunks` |
+| Embeddings med Ollama (bge-m3) | Klar: varje chunk får en vektor med 1024 tal vid import, och frågan i val 3 blir en vektor |
+| Index i Atlas | Klar: text-index på `bilar` och vektorindex på `chunks`, skapas av appen vid start |
+| Fulltextsökning och vektorsökning | Klar: val 2 och val 3 visar de 5 bästa träffarna med poäng |
 | Redis: cache, räknare och historik | Påbörjad: räknar sökningar (`stats:searches`, val 6) och sparar de 10 senaste frågorna (`recent:queries`, val 4); kör om (val 5) är påbörjad och cache återstår |
 
 ## Krav
@@ -20,7 +21,7 @@ En Java-CLI som läser in textdokument (`.txt` och `.md`) till MongoDB. Målet �
 - Java 27
 - Maven 3.9
 - Miljövariabeln `MONGO_URI` med adressen till Atlas-klustret
-- Ollama med modellen `bge-m3` (`ollama pull bge-m3`) för embeddings
+- Ollama med modellen `bge-m3` (`ollama pull bge-m3`) för embeddings. Ollama måste vara igång vid import (val 1) och vektorsökning (val 3).
 - Redis i Docker på `localhost:6379`: `docker run -d --name redis -p 6379:6379 redis`
 
 Beroenden i `pom.xml`: MongoDB-drivrutinen, Jedis (Redis), Jackson 3 (JSON mot Ollama), SLF4J och JUnit 6.
@@ -61,7 +62,7 @@ mvn compile exec:java -Dexec.mainClass=dokumentlasaren.Main
 
 ## Användning
 
-Programmet ansluter till Atlas och Redis och frågar först vilket läge som ska användas:
+Programmet ansluter till Atlas och Redis, skapar indexen i Atlas om de saknas och frågar sedan vilket läge som ska användas:
 
 ```
 Ansluten till Atlas, databas: grupparbete
@@ -87,31 +88,59 @@ Debugläge (avancerat)
 e. Tillbaka
 ```
 
-Välj `1` och skriv en sökväg till en fil eller en katalog. Sökvägen räknas från projektmappen:
+### Val 1: import
+
+Skriv en sökväg till en fil eller en katalog. Sökvägen räknas från projektmappen. Varje fil sparas i `bilar`, delas i chunks och får embeddings, så importen tar några sekunder per fil:
 
 ```
 Välj menyalternativ: 1
 Fil eller katalog: testdata/bilar
 Stöds inte: bilregister.csv
-bransletyper.md: Dokumentet har sparats och verifierats.
-kia-niro.md: Dokumentet har sparats och verifierats.
+bransletyper.md: readFile har startat
+Dokumentet har sparats och verifierats.
 ...
-tom.txt: Filen är tom.
-volvo-xc60.md: Filen har redan importerats.
+tom.txt: readFile har startat
+Filen är tom.
+...
+volvo-xc60.md: readFile har startat
+Samma innehåll finns redan i databasen.
 12 filer: 11 behandlade, 1 stöds inte
 ```
 
-Val 2 och 3 frågar efter en sökning och visar vad användaren sökte på. De kopplas till fulltextsökningen och vektorsökningen när de är byggda:
+Importeras samma katalog igen skriver varje fil "Filen har redan importerats och är oförändrad." En fil med samma sökväg men nytt innehåll uppdateras och får nya chunks ("Dokumentet har uppdaterats.").
+
+### Val 2: fulltextsökning
+
+Letar efter samma ord som i frågan, med text-indexet på `bilar`. Visar de 5 bästa filerna med poäng (`textScore`) och början av texten, den bästa först:
 
 ```
 Välj menyalternativ: 2
 Fråga: BioPower
-Fulltextsökning är inte klar än: 'BioPower'
-
-Välj menyalternativ: 3
-Fråga: vilken bil kan tankas med sprit?
-Vektorsökning är inte klar än: 'vilken bil kan tankas med sprit?'
+1. testdata\bilar\saab-9-3.md  (poäng 0,76)
+   # Saab 9-3 Saab 9-3 var en mellanklassbil från svenska Saab Automobile i Trollhättan. Den efterträdde Saab 900 och tillverkades i två generationer. Mo...
 ```
+
+Finns ordet inte skrivs "Inga träffar för '<fråga>'".
+
+### Val 3: vektorsökning
+
+Letar efter samma betydelse, även när frågan inte innehåller samma ord som texten. Frågan blir en vektor i Ollama, och Atlas hittar de 5 chunks vars vektorer ligger närmast. Varje träff är en chunk, så samma fil kan synas flera gånger:
+
+```
+Välj menyalternativ: 3
+Fråga: elbil från USA
+1. testdata\bilar\tesla-model-3.md, chunk 0  (likhet 0,807)
+   # Tesla Model 3 Tesla Model 3 är en elbil av sedanmodell från amerikanska Tesla. Den visades 2016 och var tänkt att bli Teslas första elbil för en bre...
+2. testdata\bilar\tesla-model-3.md, chunk 1  (likhet 0,757)
+   Räckvidden beror på version, årsmodell, temperatur och körstil, och den blir kortare i kyla. ## Laddning Hemma laddas bilen oftast med laddbox över na...
+3. testdata\bilar\kia-niro.md, chunk 0  (likhet 0,750)
+   # Kia Niro Kia Niro är en kompakt crossover från sydkoreanska Kia. Den kom 2016 och utvecklades från början enbart för elektrifierade drivlinor. Det f...
+...
+```
+
+Likheten går från 0 till 1, och högre betyder mer lik betydelse. Atlas returnerar träffarna redan sorterade.
+
+### Val 4 och 6: historik och statistik
 
 En tom sökning ger "Ingen fråga angiven". Varje sökning som inte är tom räknas i Redis och sparas först i historiken, där de 10 senaste frågorna behålls. Val 4 visar historiken med den senaste överst, och val 6 visar antalet sökningar:
 
@@ -127,41 +156,92 @@ Antal sökningar: 2
 
 Finns ingen historik än skriver val 4 "Ingen historik finns ännu", och val 6 skriver "Inga sökningar registrerade" om ingen har sökt. Val 5 svarar "Inte klar än".
 
-## Arkitektur
+## Så hänger det ihop
 
 ```
-Main ──► CliApp ──► DocumentImporter ──► MongoDB Atlas (grupparbete.bilar)
-          │
-          ├─ sökning ──► Redis (räknaren stats:searches, historiken recent:queries; senare cache)
-          │
-          └─ senare: Chunker ──► EmbeddingService ──► Ollama (bge-m3)
-                                 └──► MongoDB (chunks)
+Main ──► CliApp
+           │
+           ├─ val 1  import ──► DocumentImporter ──► Chunker            (delar texten)
+           │                          │          └──► EmbeddingService ──► Ollama, lokalt
+           │                          ▼                (en vektor per chunk)
+           │                    Atlas: bilar + chunks
+           │
+           ├─ val 2  fulltext ──► Atlas: bilar   ($text, text-index)
+           │
+           ├─ val 3  vektor   ──► EmbeddingService ──► Ollama, lokalt   (frågan blir en vektor)
+           │                  └─► Atlas: chunks  ($vectorSearch, vector_index) ──► bilar ($lookup)
+           │
+           └─ val 2–6         ──► Redis, lokalt  (stats:searches, recent:queries)
 ```
 
-- **`Main`** ansluter till Atlas och Redis, kontrollerar båda med en ping och startar `CliApp` med Redis-klienten. Båda anslutningarna stängs när programmet avslutas. Når programmet inte Atlas eller Redis skrivs ett kort felmeddelande i stället för en stacktrace.
-- **`CliApp`** är menyn. Den börjar med lägesvalet (`start`), där val 1 är enkelt läge (`runSimple`) och val 2 debugläget (`runAdvanced`). Den avgör vilka filer som ska importeras: en fil, eller alla `.txt` och `.md` direkt i en katalog (inte underkataloger). Val 2 (`fullTextSearch`) och val 3 (`vectorSearch`) tar emot sökningen och anropar sökklasserna när de finns. Fulltextsökningen är delad i två: `fullTextSearch` läser och kontrollerar frågan, och `runFullTextSearch` söker med en färdig fråga, så att val 5 kan köra om en fråga från historiken utan att fråga igen. Varje sökning räknas med `INCR` på `stats:searches` och sparas med `LPUSH` och `LTRIM` i listan `recent:queries`. Val 4 (`showHistory`) läser listan med `LRANGE`, och val 6 (`showStats`) läser räknaren med `GET`.
-- **`DocumentImporter`** importerar en fil i taget: läser innehållet, hoppar över tomma filer, räknar SHA-256 och sparar dokumentet med sin sökväg om det inte redan finns. Efter sparandet läses dokumentet tillbaka för att kontrollera att innehållet kom fram.
-- **`MongoConnection`** läser `MONGO_URI` och öppnar databasen `grupparbete`.
+Bara Atlas ligger i molnet. Ollama och Redis körs lokalt, så den som importerar en fil gör det med sin egen Ollama, men alla söker sedan i samma data i Atlas.
+
+### Import (val 1)
+
+1. `CliApp.importPath` avgör om sökvägen är en fil eller en katalog och skickar varje `.txt` och `.md` till `DocumentImporter.readFile`.
+2. `readFile` läser filen, hoppar över en tom fil och räknar SHA-256 av innehållet.
+3. Finns sökvägen redan i `bilar` (fältet `originalPath`) jämförs hashen: samma hash betyder oförändrad fil, och inget görs. Annars uppdateras dokumentet och dess gamla chunks byts mot nya.
+4. Finns samma innehåll under en annan sökväg hoppas filen över som dubblett.
+5. Annars delar `Chunker` texten i chunks, och `EmbeddingService` hämtar en vektor för varje chunk från Ollama.
+6. Först när alla vektorer finns sparas dokumentet i `bilar` och dess chunks i `chunks`. Svarar inte Ollama sparas alltså ingenting, och filen kan importeras igen.
+
+### Fulltextsökning (val 2)
+
+`runFullTextSearch` kör `find` med `Filters.text(fråga)` på `bilar`. Text-indexet på `originalPath` och `content` hittar dokument som innehåller orden, och `Sorts.metaTextScore` lägger dokumentet med högst poäng först. Varje träff är en hel fil.
+
+### Vektorsökning (val 3)
+
+`runVectorSearch` gör om frågan till en vektor med `EmbeddingService` och kör en aggregering på `chunks`:
+
+1. `$vectorSearch` med `vector_index` jämför frågans vektor med alla chunks och returnerar de 5 närmaste, den närmaste först.
+2. `$lookup` hämtar filens `originalPath` från `bilar`, eftersom en chunk bara har `documentId`.
+3. `$project` plockar ut sökväg, chunknummer, text och likheten (`vectorSearchScore`).
+
+Varje träff är en chunk, så vektorsökningen pekar ut rätt del av en fil.
+
+### Klasserna
+
+- **`Main`** ansluter till Atlas och Redis, kontrollerar båda med en ping, skapar indexen med `createSearchIndexes()` och startar `CliApp` med Redis-klienten och databasen. Båda anslutningarna stängs när programmet avslutas. Når programmet inte Atlas eller Redis skrivs ett kort felmeddelande i stället för en stacktrace.
+- **`CliApp`** är menyn. Den börjar med lägesvalet (`start`), där val 1 är enkelt läge (`runSimple`) och val 2 debugläget (`runAdvanced`). Den avgör vilka filer som ska importeras: en fil, eller alla `.txt` och `.md` direkt i en katalog (inte underkataloger). Båda sökningarna är delade i två: `fullTextSearch` och `vectorSearch` läser och kontrollerar frågan, och `runFullTextSearch` och `runVectorSearch` söker med en färdig fråga, så att val 5 kan köra om en fråga från historiken utan att fråga igen. Varje sökning räknas med `INCR` på `stats:searches` och sparas med `LPUSH` och `LTRIM` i listan `recent:queries`. Val 4 (`showHistory`) läser listan med `LRANGE`, och val 6 (`showStats`) läser räknaren med `GET`.
+- **`DocumentImporter`** importerar en fil i taget enligt stegen ovan, och läser tillbaka ett nytt dokument för att kontrollera att innehållet kom fram.
+- **`MongoConnection`** läser `MONGO_URI`, öppnar databasen `grupparbete` och skapar indexen i `createSearchIndexes()`: text-indexet på `bilar` och, om det saknas, vektorindexet `vector_index` på `chunks`.
 - **`RedisConnection`** ansluter till Redis på `localhost:6379` med Jedis (`RedisClient`) och lämnar klienten till `CliApp`.
-- **`Chunker`** delar en text i chunks på högst 1 400 tecken med 180 tecken överlapp. Den används ännu inte av importen.
-- **`EmbeddingService`** skickar en text som JSON till Ollama (`http://localhost:11434/api/embed`, modell `bge-m3`) och returnerar vektorn som `List<Double>` med 1024 tal. Den ska användas vid import (en vektor per chunk) och vid vektorsökning (en vektor för frågan), men anropas ännu inte.
-
-MongoDB i Atlas är den beständiga källan för dokument, chunks och vektorer, och alla i gruppen delar samma data. Redis och Ollama körs lokalt på varje dator.
+- **`Chunker`** delar en text i chunks på högst 1 400 tecken med 180 tecken överlapp (se Chunking).
+- **`EmbeddingService`** skickar en text som JSON till Ollama (`http://localhost:11434/api/embed`, modell `bge-m3`) och returnerar vektorn som `List<Double>` med 1024 tal. Den används vid import (en vektor per chunk) och vid vektorsökning (en vektor för frågan).
 
 ## Datamodell
 
-Databas `grupparbete`, collection `bilar`. Ett dokument per importerad fil:
+Databas `grupparbete` i Atlas, med två collections. Collection `bilar` har ett dokument per importerad fil:
 
 ```json
 {
   "_id": "6b210a78949c850c07d965cb",
   "content": "# Motortyper och drivlinor\n\nDet här dokumentet förklarar ...",
   "sha256": "37d5ad7a184eb59495ec92f3289c750e632de653b9e16833c2b15b4f689cd9a5",
-  "path": "testdata\\bilar\\motortyper.md"
+  "originalPath": "testdata\\bilar\\motortyper.md"
 }
 ```
 
-`path` är sökvägen som användaren skrev. Planerat: mer metadata (`fileName`, `importedAt`) i varje dokument, och en collection `chunks` med `documentId`, `chunkIndex`, `text` och `embedding` (1024 tal från bge-m3).
+`originalPath` är sökvägen som användaren skrev. Collection `chunks` har ett dokument per chunk, som pekar tillbaka på filen med `documentId`:
+
+```json
+{
+  "_id": "6b24f1c2...",
+  "documentId": "6b210a78949c850c07d965cb",
+  "chunkIndex": 1,
+  "text": "## Mildhybrid En mildhybrid har ett litet elsystem ...",
+  "embedding": [0.0132, -0.0481, ...]
+}
+```
+
+`embedding` är 1024 tal från bge-m3. Chunks bäddas inte in i dokumentet i `bilar`, eftersom vektorindexet söker bland enskilda chunks.
+
+| Index | Collection | Fält | Används av |
+| --- | --- | --- | --- |
+| `originalPath_text_content_text` (text-index) | `bilar` | `originalPath`, `content` | Val 2 |
+| `vector_index` (vektorindex, 1024 dimensioner, cosinus) | `chunks` | `embedding` | Val 3 |
+
+En collection får bara ha ett text-index. Byts fälten i text-indexet måste det gamla tas bort i Atlas (Browse Collections → `bilar` → Indexes), annars stoppar appen vid start med `IndexOptionsConflict`.
 
 I Redis (lokalt, inte delat i gruppen):
 
@@ -177,10 +257,14 @@ I Redis (lokalt, inte delat i gruppen):
 | Sökvägen finns inte | Skriver "Hittar inte: <sökväg>" | Klar |
 | Ogiltig sökväg | Skriver "Ogiltig sökväg: <sökväg>" | Klar |
 | Format som inte stöds (t.ex. `.csv`, `.pdf`) | Skriver "Stöds inte: <fil>" och fortsätter | Klar |
-| Samma innehåll igen | Skriver "Filen har redan importerats." (samma SHA-256) | Klar |
+| Samma fil igen, oförändrad | Skriver "Filen har redan importerats och är oförändrad." | Klar |
+| Samma innehåll under en annan sökväg | Skriver "Samma innehåll finns redan i databasen." (samma SHA-256) | Klar |
 | Fel i en fil i en katalog | Skriver felet och fortsätter med nästa fil | Klar |
 | Tom fil (0 byte eller bara blanksteg) | Skriver "Filen är tom." och sparar inget | Klar |
-| Uppdaterad fil (samma sökväg, nytt innehåll) | Sparas som ett nytt dokument | Kvar: sökvägen sparas nu, men det gamla dokumentet ersätts inte |
+| Uppdaterad fil (samma sökväg, nytt innehåll) | Uppdaterar dokumentet och byter dess chunks mot nya; skriver "Dokumentet har uppdaterats." | Klar |
+| Ollama är inte igång vid import | Skriver "Kunde inte skapa embeddings: ... Är Ollama igång med bge-m3?" och sparar inget för filen | Klar |
+| Ollama är inte igång vid vektorsökning | Skriver "Kunde inte nå Ollama: ..." | Klar |
+| Sökningen ger inga träffar | Skriver "Inga träffar för '<fråga>'" | Klar |
 | Sökväg inom citattecken | Skriver "Ogiltig sökväg" | Kvar |
 | `MONGO_URI` saknas | Skriver att miljövariabeln saknas och avslutar | Klar |
 | Atlas svarar inte | Skriver "Kunde inte nå Atlas: ..." och avslutar | Klar |
@@ -192,7 +276,7 @@ I Redis (lokalt, inte delat i gruppen):
 
 Gränserna kan ändras med konstruktorn `new Chunker(maxChars, overlapChars)`. Testerna använder den med 100 och 20 tecken.
 
-Uppgiften kräver chunks på ungefär 300–500 tokens med 10–15 % överlapp. Med testmaterialet blir det två chunks per fil. En hel chunk blir 263–295 tokens, räknat som antal ord × 1,3. Den sista chunken i en fil är kortare, 65–194 tokens. Det verkliga antalet tokens kan kontrolleras med fältet `prompt_eval_count` i Ollamas svar när embeddings kommer på plats.
+Uppgiften kräver chunks på ungefär 300–500 tokens med 10–15 % överlapp. Med testmaterialet blir det två chunks per fil. En hel chunk blir 263–295 tokens, räknat som antal ord × 1,3. Den sista chunken i en fil är kortare, 65–194 tokens. Det verkliga antalet tokens kan kontrolleras med fältet `prompt_eval_count` i Ollamas svar.
 
 ## Testmaterial
 
@@ -211,7 +295,9 @@ Uppgiften kräver chunks på ungefär 300–500 tokens med 10–15 % överlapp. 
 | `tom.txt` | Kantfall: tom fil |
 | `bilregister.csv` | Kantfall: format som inte stöds |
 
-Exempel på frågor till demon: `search BioPower` och `search TDI` (exakta ord), `vilken bil kan tankas med sprit?` och `vilket märke fuskade med avgaserna?` (betydelse, utan samma ord som i texten).
+Exempel på frågor till demon: `BioPower` och `TDI` i val 2 (exakta ord), `elbil från USA` och `vilket märke fuskade med avgaserna?` i val 3 (betydelse, utan samma ord som i texten).
+
+Katalogen importeras i bokstavsordning, så `kopia-av-volvo-xc60.md` sparas och `volvo-xc60.md` hoppas över som dubblett.
 
 Uppgifterna om bilarna är förenklade och skrivna som testmaterial.
 
@@ -221,22 +307,22 @@ Uppgifterna om bilarna är förenklade och skrivna som testmaterial.
 mvn verify
 ```
 
-kör 23 tester med JUnit 6:
+kör 26 tester med JUnit 6:
 
 - **`ChunkerTest`** (12 tester): tom text, en chunk för kort text, flera chunks för lång text, högst `maxChars` tecken per chunk, överlapp på högst `overlapChars` tecken, att ingen mening försvinner, att ingen chunk bara består av överlapp, att en lång mening inte delas och att ogiltiga gränser ger ett undantag.
-- **`CliAppTest`** (11 tester): vilka filändelser som godkänns.
+- **`CliAppTest`** (14 tester): vilka filändelser som godkänns, och utdraget som sökningarna visar.
 
-GitHub Actions (`.github/workflows/ci.yml`) kör `mvn verify` med Java 27 vid varje push till `main` och varje pull request. Importen till MongoDB testas inte där, eftersom `MONGO_URI` saknas i CI.
+GitHub Actions (`.github/workflows/ci.yml`) kör `mvn verify` med Java 27 vid varje push till `main` och varje pull request. Importen och sökningarna testas inte där, eftersom `MONGO_URI` och Ollama saknas i CI.
 
 ## Projektstruktur
 
 ```
 src/main/java/dokumentlasaren/
 ├── Main.java               startar programmet och CliApp
-├── MongoConnection.java    MONGO_URI → databasen grupparbete
+├── MongoConnection.java    MONGO_URI → databasen grupparbete, skapar indexen
 ├── RedisConnection.java    Redis på localhost:6379
-├── CliApp.java             lägesval, menyn, valet av filer och inmatning av sökningar
-├── DocumentImporter.java   läser en fil, SHA-256, sparar i bilar
+├── CliApp.java             lägesval, menyn, valet av filer, fulltext- och vektorsökning
+├── DocumentImporter.java   läser en fil, SHA-256, sparar i bilar och chunks med embeddings
 ├── Chunker.java            delar text i chunks
 └── EmbeddingService.java   hämtar en vektor från Ollama (bge-m3)
 src/test/java/dokumentlasaren/
@@ -278,15 +364,19 @@ testdata/bilar/             testmaterial med biltema
 | #21 | Historik i `recent:queries`, visas i val 4 | Robban |
 | #22 | Tydligt felmeddelande när Redis inte är igång | Robban |
 | #23 | Fulltextsökningen delas i `fullTextSearch` och `runFullTextSearch`, förberedelse för val 5 | Robban |
+| #24 | Vektorsökningen delas i `vectorSearch` och `runVectorSearch` | Robban |
+| #27 | Chunks sparas vid import, och en ändrad fil uppdateras (`originalPath`) | Stefan |
+| #28 | Text-index och vektorindex skapas när appen startar | Björn |
+| #29 | `Chunker` städad | Björn |
+| #30 | Text-indexet på `originalPath` | Björn |
 
 Hoppet över tomma filer och felaktiga sökvägar (Stefan) gick direkt till `main` utan PR.
 
 ## Kvar att göra
 
-- Spara mer metadata (`fileName`, `importedAt`) och ersätt dokumentet när en fil med samma sökväg får nytt innehåll.
-- Spara chunks i MongoDB, och kontrollera storleken mot 300–500 tokens med `prompt_eval_count`.
-- Koppla ihop `Chunker` och `EmbeddingService` i importen, och skapa vektorindex i Atlas.
-- Fulltextsökning och vektorsökning med tydlig utskrift av träffar, kopplade till val 2 och 3.
+- Spara mer metadata (`fileName`, `importedAt`) i varje dokument.
+- Kontrollera chunkstorleken mot 300–500 tokens med `prompt_eval_count`.
 - Redis: kör om en sökning från historiken (val 5) och cache av sökresultat med TTL.
+- Ta bort felsökningsutskriften "readFile har startat" i `DocumentImporter`.
 - Enkelt läge: import, sökning och träffar i ett flöde inför demon.
 - Ta bort de gamla dokumenten i collection `documents`.
