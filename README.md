@@ -488,6 +488,8 @@ testdata/bilar/             testmaterial med biltema
 | #32 | Val 3 söker med vektorindexet, embeddings vid import och README | Robban |
 | #33 | Val 5 kör om en sökning från historiken, och README om valet av chunking | Robban |
 | #34 | Cache i Redis för val 2 och 3, töms vid import, och HIT/MISS i val 6 | Robban |
+| #35 | Enkelt läge: frågar om import och kör fulltext, vektor, historik och statistik för varje fråga | Robban |
+| #36 | Enkelt läge visar sökvägarna till testmaterialet inför demon | Robban |
 
 Hoppet över tomma filer och felaktiga sökvägar (Stefan) gick direkt till `main` utan PR.
 
