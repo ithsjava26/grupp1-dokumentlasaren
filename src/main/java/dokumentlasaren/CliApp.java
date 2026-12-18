@@ -61,6 +61,7 @@ public class CliApp {
     // Ingången till programmet: användaren väljer läge. När ett läge avslutas
     // kommer man tillbaka hit, och "e" här avslutar hela programmet.
     public void start() {
+        resetStats(); // Val 6 börjar på 0 varje gång programmet startar
         boolean running = true;
 
         do {
@@ -344,6 +345,17 @@ public class CliApp {
         }
         countSearch(); // Val 6: en fråga
         runFullTextSearch(query.strip());
+    }
+
+    /**
+     * Nollställer räknarna i Redis (val 6) när programmet startar,
+     * så att statistiken bara gäller den här körningen.
+     * Historiken (val 4 och 5) och cachen ligger kvar.
+     */
+    private void resetStats() {
+        redis.set("stats:searches", "0");   // Antal frågor
+        redis.set("stats:cache:hit", "0");  // Antal svar från cachen
+        redis.set("stats:cache:miss", "0"); // Antal sökningar mot Atlas
     }
 
     /**
