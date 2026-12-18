@@ -8,7 +8,6 @@ import com.mongodb.client.model.Projections;
 import com.mongodb.client.model.Sorts;
 import org.bson.Document;
 import redis.clients.jedis.RedisClient;
-
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
@@ -27,10 +26,11 @@ import java.util.stream.Stream;
  *                         -> importDirectory(dir) -> importFile  (varje .txt/.md i katalogen)
  *   importFile() -> importer.readFile(file)                      (Stefans kod tar över)
  */
+
 public class CliApp {
 
     // Kopplingen till Stefans kod: ett objekt av DocumentImporter som importFile() anropar
-    private final DocumentImporter importer = new DocumentImporter();
+    private final DocumentImporter importer;
 
     // Redis-klienten från Main, används för räknare och historik
     private final RedisClient redis;
@@ -45,7 +45,7 @@ public class CliApp {
     private static final int MAX_HITS = 5;
     private static final int SNIPPET_LENGTH = 150;
 
-    //Hur länge ett sökresultat sparas i Redis-cachen, i sekunder (10 min)
+    // Hur länge ett sökresultat sparas i Redis-cachen, i sekunder (10 min)
     private static final int CACHE_EXPIRATION_TIME = 600;
 
     // Testmaterialet som visas i enkelt läge, så att sökvägen kan klistras in vid demon
@@ -55,6 +55,7 @@ public class CliApp {
     public CliApp(RedisClient redis, MongoDatabase database) {
         this.redis = redis;
         this.database = database;
+        this.importer = new DocumentImporter(database);
     }
 
     // Ingången till programmet: användaren väljer läge. När ett läge avslutas
