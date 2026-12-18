@@ -11,7 +11,7 @@ public class Main {
             mongo.createSearchIndexes();
             System.out.println("Ansluten till Atlas, databas: " + mongo.getDatabase().getName());
             System.out.println("Ansluten till Redis: " + redis.ping());
-            new CliApp(redis.getClient()).start();
+            new CliApp(redis.getClient(), mongo.getDatabase()).start();
         } catch (IllegalStateException e) {
             System.err.println(e.getMessage());
         } catch (MongoException e) {

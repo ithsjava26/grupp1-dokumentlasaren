@@ -29,4 +29,21 @@ class CliAppTest {
         assertTrue(CliApp.isSupported(Path.of("testdata", "bilar", "saab-9-3.md")));
         assertFalse(CliApp.isSupported(Path.of("testdata.md", "bilregister.csv")));
     }
+
+    // Utdraget i fulltextsökningen (menyval 2). Själva sökningen kräver MongoDB och testas inte här.
+    @Test
+    void kortTextVisasHelPaEnRad() {
+        assertEquals("Volvo XC60 är en SUV.", CliApp.snippet("  Volvo XC60\n\när en   SUV.  "));
+    }
+
+    @Test
+    void langTextKortasMedPunkter() {
+        String snippet = CliApp.snippet("a".repeat(200));
+        assertEquals("a".repeat(150) + "...", snippet);
+    }
+
+    @Test
+    void sakandeTextGerTomtUtdrag() {
+        assertEquals("", CliApp.snippet(null));
+    }
 }
