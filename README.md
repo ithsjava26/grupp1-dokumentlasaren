@@ -151,14 +151,11 @@ Skriv en sökväg till en fil eller en katalog. Sökvägen räknas från projekt
 Välj menyalternativ: 1
 Fil eller katalog: testdata/bilar
 Stöds inte: bilregister.csv
-bransletyper.md: readFile har startat
-Dokumentet har sparats och verifierats.
+bransletyper.md: Dokumentet har sparats och verifierats.
 ...
-tom.txt: readFile har startat
-Filen är tom.
+tom.txt: Filen är tom.
 ...
-volvo-xc60.md: readFile har startat
-Samma innehåll finns redan i databasen.
+volvo-xc60.md: Samma innehåll finns redan i databasen.
 12 filer: 11 behandlade, 1 stöds inte
 ```
 
@@ -299,7 +296,7 @@ Varje träff är en chunk, så vektorsökningen pekar ut rätt del av en fil.
 
 - **`Main`** ansluter till Atlas och Redis, kontrollerar båda med en ping, skapar indexen med `createSearchIndexes()` och startar `CliApp` med Redis-klienten och databasen. Båda anslutningarna stängs när programmet avslutas. Når programmet inte Atlas eller Redis skrivs ett kort felmeddelande i stället för en stacktrace.
 - **`CliApp`** är menyn. Den börjar med lägesvalet (`start`), där val 1 är enkelt läge (`runSimple`) och val 2 debugläget (`runAdvanced`). Enkelt läge frågar om import och skickar sedan varje fråga till `runChain`, som kör `runFullTextSearch`, `runVectorSearch`, `showHistory` och `showStats` i tur och ordning. Den avgör vilka filer som ska importeras: en fil, eller alla `.txt` och `.md` direkt i en katalog (inte underkataloger). Båda sökningarna är delade i två: `fullTextSearch` och `vectorSearch` läser och kontrollerar frågan, och `runFullTextSearch` och `runVectorSearch` söker med en färdig fråga, så att val 5 (`rerunSearch`) kan köra om en fråga från historiken utan att fråga igen. `saveSearch` räknar varje sökning med `INCR` på `stats:searches` och sparar den med `LPUSH` och `LTRIM` i listan `recent:queries`. Val 4 (`showHistory`) läser listan med `LRANGE`, och val 6 (`showStats`) läser räknarna med `GET`: antal sökningar, HIT och MISS. Cachen sköts av `printFromCache`, `printAndCache` och `clearCache` (se Cache ovan).
-- **`DocumentImporter`** importerar en fil i taget enligt stegen ovan, och läser tillbaka ett nytt dokument för att kontrollera att innehållet kom fram.
+- **`DocumentImporter`** importerar en fil i taget enligt stegen ovan, och läser tillbaka ett nytt dokument för att kontrollera att innehållet kom fram. Den får databasen från `CliApp`, så hela importen av en katalog går över samma anslutning till Atlas som resten av appen.
 - **`MongoConnection`** läser `MONGO_URI`, öppnar databasen `grupparbete` och skapar indexen i `createSearchIndexes()`: text-indexet på `bilar` och, om det saknas, vektorindexet `vector_index` på `chunks`.
 - **`RedisConnection`** ansluter till Redis på `localhost:6379` med Jedis (`RedisClient`) och lämnar klienten till `CliApp`.
 - **`Chunker`** delar en text i chunks på högst 1 400 tecken med 180 tecken överlapp (se Chunking).
@@ -490,6 +487,8 @@ testdata/bilar/             testmaterial med biltema
 | #34 | Cache i Redis för val 2 och 3, töms vid import, och HIT/MISS i val 6 | Robban |
 | #35 | Enkelt läge: frågar om import och kör fulltext, vektor, historik och statistik för varje fråga | Robban |
 | #36 | Enkelt läge visar sökvägarna till testmaterialet inför demon | Robban |
+| #37 | README: PR #35 och #36 i tabellen | Robban |
+| #38 | `DocumentImporter` använder appens anslutning till Atlas i stället för en ny per fil, och felsökningsutskriften är borttagen | Stefan |
 
 Hoppet över tomma filer och felaktiga sökvägar (Stefan) gick direkt till `main` utan PR.
 
@@ -497,6 +496,4 @@ Hoppet över tomma filer och felaktiga sökvägar (Stefan) gick direkt till `mai
 
 - Spara mer metadata (`fileName`, `importedAt`) i varje dokument.
 - Kontrollera chunkstorleken mot 300–500 tokens med `prompt_eval_count`.
-- Ta bort felsökningsutskriften "readFile har startat" i `DocumentImporter`.
-- En gemensam anslutning till Atlas i `DocumentImporter`, i stället för en ny per fil (ger `MongoInterruptedException` vid import av en katalog).
 - Ta bort de gamla dokumenten i collection `documents`.
