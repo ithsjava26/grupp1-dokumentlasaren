@@ -502,6 +502,7 @@ testdata/bilar/             testmaterial med biltema
 | #42 | Körkonfigurationen `.run/Main.run.xml` med UTF-8, så att å, ä och ö fungerar i IntelliJ | Robban |
 | #43 | Tar bort PDF-stödet som gick direkt till `main`, så att det kan granskas i en egen PR | Robban |
 | #44 | PDF-import med Apache PDFBox (`readText`), testfilen `volvo-240.pdf` och `DocumentImporterTest` | Robban |
+| #45 | README: PDF i statustabellen | Robban |
 
 Hoppet över tomma filer och felaktiga sökvägar (Stefan) gick direkt till `main` utan PR.
 
