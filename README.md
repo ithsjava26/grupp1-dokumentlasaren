@@ -7,7 +7,7 @@ En Java-CLI som läser in textdokument (`.txt` och `.md`) till MongoDB. Målet �
 | Del | Status |
 | --- | --- |
 | Anslutning till MongoDB Atlas | Klar |
-| Meny i terminalen (`CliApp`) | Klar: lägesval vid start (enkelt läge och debugläge), import (val 1), fulltextsökning (val 2), vektorsökning (val 3), historik (val 4), kör om en sökning (val 5) och statistik (val 6) |
+| Meny i terminalen (`CliApp`) | Klar: lägesval vid start, enkelt läge som kör hela kedjan för en fråga, och debugläget med import (val 1), fulltextsökning (val 2), vektorsökning (val 3), historik (val 4), kör om en sökning (val 5) och statistik (val 6) |
 | Import av en fil eller en katalog | Klar: sparar sökvägen, hoppar över tomma filer, uppdaterar en ändrad fil och kontrollerar att dokumentet sparats |
 | Dubblettkontroll med SHA-256 | Klar |
 | Uppdelning av text i chunks (`Chunker`) | Klar: varje fil delas i chunks som sparas i `chunks` |
@@ -74,7 +74,52 @@ BilDokument Inläsaren
 e. Avsluta
 ```
 
-Enkelt läge ska samla import, sökning och träffar i ett flöde inför demon, men är inte byggt än. Debugläget har ett menyval för varje del, och `e` går tillbaka till lägesvalet:
+### Enkelt läge
+
+Enkelt läge är byggt för demon. Appen frågar först om filer ska importeras och kör sedan hela kedjan för varje fråga: fulltextsökning, vektorsökning, historik och statistik. Det är samma som val 1, 2, 3, 4 och 6 i debugläget, men utan att användaren väljer dem en i taget:
+
+```
+Välj läge: 1
+Enkelt läge
+====================
+Vill du importera filer först? (j/n): n
+
+Ställ en fråga (tom rad = tillbaka): elbil från USA
+
+== Fulltextsökning ==
+1. testdata\bilar\tesla-model-3.md  (poäng 2,40)
+   # Tesla Model 3 Tesla Model 3 är en elbil av sedanmodell från amerikanska Tesla. ...
+2. testdata\bilar\volkswagen-golf.md  (poäng 1,70)
+   # Volkswagen Golf Volkswagen Golf är en kompakt halvkombi från Tyskland. ...
+...
+[MISS: hämtat från Atlas, sparat i Redis i 10 min]
+
+== Vektorsökning ==
+1. testdata\bilar\tesla-model-3.md, chunk 0  (likhet 0,822)
+   # Tesla Model 3 Tesla Model 3 är en elbil av sedanmodell från amerikanska Tesla. ...
+2. testdata\bilar\kia-niro.md, chunk 0  (likhet 0,782)
+   # Kia Niro Kia Niro är en kompakt crossover från sydkoreanska Kia. ...
+...
+[MISS: hämtat från Atlas, sparat i Redis i 10 min]
+
+== Historik ==
+Senaste sökningarna:
+vektor: elbil från USA
+text: elbil från USA
+
+== Statistik ==
+Antal sökningar: 2
+Antal HIT: 0
+Antal MISS: 2
+
+Ställ en fråga (tom rad = tillbaka):
+```
+
+Svarar man `j` frågar appen efter en fil eller katalog, som i val 1. Samma fråga körs med båda sökningarna, så att skillnaden syns: fulltextsökningen kräver samma ord, medan vektorsökningen hittar samma betydelse. Varje fråga räknas därför som två sökningar och ger två rader i historiken. Statistiken i exemplet gäller en tom Redis. Ställs samma fråga igen svarar båda sökningarna från cachen med `[HIT …]`. En tom rad går tillbaka till lägesvalet.
+
+### Debugläge
+
+Debugläget har ett menyval för varje del, och `e` går tillbaka till lägesvalet:
 
 ```
 Debugläge (avancerat)
@@ -88,7 +133,7 @@ Debugläge (avancerat)
 e. Tillbaka
 ```
 
-### Val 1: import
+#### Val 1: import
 
 Skriv en sökväg till en fil eller en katalog. Sökvägen räknas från projektmappen. Varje fil sparas i `bilar`, delas i chunks och får embeddings, så importen tar några sekunder per fil:
 
@@ -109,7 +154,7 @@ Samma innehåll finns redan i databasen.
 
 Importeras samma katalog igen skriver varje fil "Filen har redan importerats och är oförändrad." En fil med samma sökväg men nytt innehåll uppdateras och får nya chunks ("Dokumentet har uppdaterats.").
 
-### Val 2: fulltextsökning
+#### Val 2: fulltextsökning
 
 Letar efter samma ord som i frågan, med text-indexet på `bilar`. Visar de 5 bästa filerna med poäng (`textScore`) och början av texten, den bästa först:
 
@@ -122,7 +167,7 @@ Fråga: BioPower
 
 Finns ordet inte skrivs "Inga träffar för '<fråga>'".
 
-### Val 3: vektorsökning
+#### Val 3: vektorsökning
 
 Letar efter samma betydelse, även när frågan inte innehåller samma ord som texten. Frågan blir en vektor i Ollama, och Atlas hittar de 5 chunks vars vektorer ligger närmast. Varje träff är en chunk, så samma fil kan synas flera gånger:
 
@@ -140,7 +185,7 @@ Fråga: elbil från USA
 
 Likheten går från 0 till 1, och högre betyder mer lik betydelse. Atlas returnerar träffarna redan sorterade.
 
-### Val 4, 5 och 6: historik, kör om och statistik
+#### Val 4, 5 och 6: historik, kör om och statistik
 
 En tom sökning ger "Ingen fråga angiven". Varje sökning som inte är tom räknas i Redis och sparas först i historiken, där de 10 senaste frågorna behålls. Varje rad börjar med typen av sökning, `text:` eller `vektor:`. Val 4 visar historiken med den senaste överst, och val 6 visar antalet sökningar och hur många av dem som svarade från cachen:
 
@@ -170,7 +215,7 @@ Vilken sökning vill du köra om? 2
 
 Ett nummer som inte finns i listan, text eller en tom rad ger ett felmeddelande. Rader som sparades innan typen fanns körs som fulltextsökning. Finns ingen historik än skriver val 4 och 5 "Ingen historik finns ännu", och val 6 skriver "Inga sökningar registrerade" om ingen har sökt.
 
-### Cache: HIT och MISS
+#### Cache: HIT och MISS
 
 Svaren från val 2 och 3 sparas i Redis i 10 minuter. Samma fråga igen, även med andra stora och små bokstäver, svarar direkt från Redis:
 
@@ -243,7 +288,7 @@ Varje träff är en chunk, så vektorsökningen pekar ut rätt del av en fil.
 ### Klasserna
 
 - **`Main`** ansluter till Atlas och Redis, kontrollerar båda med en ping, skapar indexen med `createSearchIndexes()` och startar `CliApp` med Redis-klienten och databasen. Båda anslutningarna stängs när programmet avslutas. Når programmet inte Atlas eller Redis skrivs ett kort felmeddelande i stället för en stacktrace.
-- **`CliApp`** är menyn. Den börjar med lägesvalet (`start`), där val 1 är enkelt läge (`runSimple`) och val 2 debugläget (`runAdvanced`). Den avgör vilka filer som ska importeras: en fil, eller alla `.txt` och `.md` direkt i en katalog (inte underkataloger). Båda sökningarna är delade i två: `fullTextSearch` och `vectorSearch` läser och kontrollerar frågan, och `runFullTextSearch` och `runVectorSearch` söker med en färdig fråga, så att val 5 (`rerunSearch`) kan köra om en fråga från historiken utan att fråga igen. `saveSearch` räknar varje sökning med `INCR` på `stats:searches` och sparar den med `LPUSH` och `LTRIM` i listan `recent:queries`. Val 4 (`showHistory`) läser listan med `LRANGE`, och val 6 (`showStats`) läser räknarna med `GET`: antal sökningar, HIT och MISS. Cachen sköts av `printFromCache`, `printAndCache` och `clearCache` (se Cache ovan).
+- **`CliApp`** är menyn. Den börjar med lägesvalet (`start`), där val 1 är enkelt läge (`runSimple`) och val 2 debugläget (`runAdvanced`). Enkelt läge frågar om import och skickar sedan varje fråga till `runChain`, som kör `runFullTextSearch`, `runVectorSearch`, `showHistory` och `showStats` i tur och ordning. Den avgör vilka filer som ska importeras: en fil, eller alla `.txt` och `.md` direkt i en katalog (inte underkataloger). Båda sökningarna är delade i två: `fullTextSearch` och `vectorSearch` läser och kontrollerar frågan, och `runFullTextSearch` och `runVectorSearch` söker med en färdig fråga, så att val 5 (`rerunSearch`) kan köra om en fråga från historiken utan att fråga igen. `saveSearch` räknar varje sökning med `INCR` på `stats:searches` och sparar den med `LPUSH` och `LTRIM` i listan `recent:queries`. Val 4 (`showHistory`) läser listan med `LRANGE`, och val 6 (`showStats`) läser räknarna med `GET`: antal sökningar, HIT och MISS. Cachen sköts av `printFromCache`, `printAndCache` och `clearCache` (se Cache ovan).
 - **`DocumentImporter`** importerar en fil i taget enligt stegen ovan, och läser tillbaka ett nytt dokument för att kontrollera att innehållet kom fram.
 - **`MongoConnection`** läser `MONGO_URI`, öppnar databasen `grupparbete` och skapar indexen i `createSearchIndexes()`: text-indexet på `bilar` och, om det saknas, vektorindexet `vector_index` på `chunks`.
 - **`RedisConnection`** ansluter till Redis på `localhost:6379` med Jedis (`RedisClient`) och lämnar klienten till `CliApp`.
@@ -432,6 +477,7 @@ testdata/bilar/             testmaterial med biltema
 | #31 | Val 2 söker med text-indexet | Robban |
 | #32 | Val 3 söker med vektorindexet, embeddings vid import och README | Robban |
 | #33 | Val 5 kör om en sökning från historiken, och README om valet av chunking | Robban |
+| #34 | Cache i Redis för val 2 och 3, töms vid import, och HIT/MISS i val 6 | Robban |
 
 Hoppet över tomma filer och felaktiga sökvägar (Stefan) gick direkt till `main` utan PR.
 
@@ -440,5 +486,5 @@ Hoppet över tomma filer och felaktiga sökvägar (Stefan) gick direkt till `mai
 - Spara mer metadata (`fileName`, `importedAt`) i varje dokument.
 - Kontrollera chunkstorleken mot 300–500 tokens med `prompt_eval_count`.
 - Ta bort felsökningsutskriften "readFile har startat" i `DocumentImporter`.
-- Enkelt läge: import, sökning och träffar i ett flöde inför demon.
+- En gemensam anslutning till Atlas i `DocumentImporter`, i stället för en ny per fil (ger `MongoInterruptedException` vid import av en katalog).
 - Ta bort de gamla dokumenten i collection `documents`.
