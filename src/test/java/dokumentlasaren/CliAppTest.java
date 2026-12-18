@@ -13,13 +13,13 @@ import static org.junit.jupiter.api.Assertions.*;
 class CliAppTest {
 
     @ParameterizedTest
-    @ValueSource(strings = {"volvo-xc60.md", "test.txt", "VERSALER.MD", "Blandat.Txt", "volvo-240.pdf", "RAPPORT.PDF"})
-    void txtMdOchPdfStods(String fileName) {
+    @ValueSource(strings = {"volvo-xc60.md", "test.txt", "VERSALER.MD", "Blandat.Txt"})
+    void txtOchMdStods(String fileName) {
         assertTrue(CliApp.isSupported(Path.of(fileName)));
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"bilregister.csv", "rapport.pdf.bak", "bild.png", "README", "fil.txt.bak", "md"})
+    @ValueSource(strings = {"rapport.pdf", "bilregister.csv", "bild.png", "README", "fil.txt.bak", "md"})
     void andraFormatStodsInte(String fileName) {
         assertFalse(CliApp.isSupported(Path.of(fileName)));
     }

@@ -23,7 +23,7 @@ import java.util.stream.Stream;
  *
  * Kedjan när användaren väljer 1:
  *   run() -> importPath() -> importFile(path)                   (en fil)
- *                         -> importDirectory(dir) -> importFile  (varje .txt/.md/.pdf i katalogen)
+ *                         -> importDirectory(dir) -> importFile  (varje .txt/.md i katalogen)
  *   importFile() -> importer.readFile(file)                      (Stefans kod tar över)
  */
 
@@ -51,7 +51,6 @@ public class CliApp {
     // Testmaterialet som visas i enkelt läge, så att sökvägen kan klistras in vid demon
     private static final Path DEMO_FOLDER = Path.of("testdata", "bilar");
     private static final Path DEMO_FILE = DEMO_FOLDER.resolve("volvo-v70.md");
-    private static final Path DEMO_PDF = DEMO_FOLDER.resolve("volvo-240.pdf");
 
     public CliApp(RedisClient redis, MongoDatabase database) {
         this.redis = redis;
@@ -147,9 +146,6 @@ public class CliApp {
         }
         if (Files.isRegularFile(DEMO_FILE)) {
             IO.println("  En fil:         " + DEMO_FILE);
-        }
-        if (Files.isRegularFile(DEMO_PDF)) {
-            IO.println("  En PDF:         " + DEMO_PDF);
         }
     }
 
@@ -285,7 +281,7 @@ public class CliApp {
     }
 
     // Går igenom filerna direkt i katalogen (inte underkataloger) och skickar
-    // varje .txt, .md och .pdf till importFile(), en i taget.
+    // varje .txt och .md till importFile(), en i taget.
     private void importDirectory(Path dir) {
         List<Path> files;
         try (Stream<Path> stream = Files.list(dir)) {
@@ -333,7 +329,7 @@ public class CliApp {
     // Inte private, så att CliAppTest i samma paket kan testa den
     static boolean isSupported(Path file) {
         String name = file.getFileName().toString().toLowerCase();
-        return name.endsWith(".txt") || name.endsWith(".md") || name.endsWith(".pdf");
+        return name.endsWith(".txt") || name.endsWith(".md");
     }
 
     /**
@@ -609,7 +605,7 @@ public class CliApp {
         String menyText = """
                 Debugläge (avancerat)
                 ====================
-                1. Läs in fil eller katalog (.txt, .md och .pdf)
+                1. Läs in fil eller katalog (.txt och .md)
                 2. Fulltextsökning
                 3. Vektorsökning
                 4. Historik (senaste sökningar)
