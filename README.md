@@ -1,6 +1,6 @@
 # Dokumentläsaren
 
-En Java-CLI som läser in textdokument (`.txt` och `.md`) till MongoDB. Målet är fulltextsökning och vektorsökning i dokumenten, med Redis som cache, räknare och sökhistorik. Grupparbete 9 i kursen, grupp 1: Robban, Björn och Stefan.
+En Java-CLI som läser in dokument (`.txt`, `.md` och `.pdf`) till MongoDB. Målet är fulltextsökning och vektorsökning i dokumenten, med Redis som cache, räknare och sökhistorik. Grupparbete 9 i kursen, grupp 1: Robban, Björn och Stefan.
 
 ## Status
 
@@ -24,7 +24,7 @@ En Java-CLI som läser in textdokument (`.txt` och `.md`) till MongoDB. Målet �
 - Ollama med modellen `bge-m3` (`ollama pull bge-m3`) för embeddings. Ollama måste vara igång vid import (val 1) och vektorsökning (val 3).
 - Redis i Docker på `localhost:6379`: `docker run -d --name redis -p 6379:6379 redis`
 
-Beroenden i `pom.xml`: MongoDB-drivrutinen, Jedis (Redis), Jackson 3 (JSON mot Ollama), SLF4J och JUnit 6.
+Beroenden i `pom.xml`: MongoDB-drivrutinen, Jedis (Redis), Jackson 3 (JSON mot Ollama), Apache PDFBox (text ur PDF), SLF4J och JUnit 6.
 
 ## Kom igång
 
@@ -122,6 +122,7 @@ Vill du importera filer först? (j/n): j
 Testmaterial att klistra in:
   Hela katalogen: testdata\bilar
   En fil:         testdata\bilar\volvo-v70.md
+  En PDF:         testdata\bilar\volvo-240.pdf
 Fil eller katalog: testdata\bilar
 ```
 
@@ -134,7 +135,7 @@ Debugläget har ett menyval för varje del, och `e` går tillbaka till lägesval
 ```
 Debugläge (avancerat)
 ====================
-1. Läs in fil eller katalog (.txt och .md)
+1. Läs in fil eller katalog (.txt, .md och .pdf)
 2. Fulltextsökning
 3. Vektorsökning
 4. Historik (senaste sökningar)
@@ -155,8 +156,10 @@ bransletyper.md: Dokumentet har sparats och verifierats.
 ...
 tom.txt: Filen är tom.
 ...
+volvo-240.pdf: Dokumentet har sparats och verifierats.
+...
 volvo-xc60.md: Samma innehåll finns redan i databasen.
-12 filer: 11 behandlade, 1 stöds inte
+13 filer: 12 behandlade, 1 stöds inte
 ```
 
 Importeras samma katalog igen skriver varje fil "Filen har redan importerats och är oförändrad." En fil med samma sökväg men nytt innehåll uppdateras och får nya chunks ("Dokumentet har uppdaterats.").
@@ -262,8 +265,8 @@ Bara Atlas ligger i molnet. Ollama och Redis körs lokalt, så den som importera
 
 ### Import (val 1)
 
-1. `CliApp.importPath` avgör om sökvägen är en fil eller en katalog och skickar varje `.txt` och `.md` till `DocumentImporter.readFile`.
-2. `readFile` läser filen, hoppar över en tom fil och räknar SHA-256 av innehållet.
+1. `CliApp.importPath` avgör om sökvägen är en fil eller en katalog och skickar varje `.txt`, `.md` och `.pdf` till `DocumentImporter.readFile`.
+2. `readFile` läser texten med `readText`: en `.pdf` öppnas med PDFBox, som plockar ut texten, och `.txt` och `.md` läses som vanlig text. Den hoppar över en tom fil och räknar SHA-256 av innehållet.
 3. Finns sökvägen redan i `bilar` (fältet `originalPath`) jämförs hashen: samma hash betyder oförändrad fil, och inget görs. Annars uppdateras dokumentet och dess gamla chunks byts mot nya.
 4. Finns samma innehåll under en annan sökväg hoppas filen över som dubblett.
 5. Annars delar `Chunker` texten i chunks, och `EmbeddingService` hämtar en vektor för varje chunk från Ollama.
@@ -295,7 +298,7 @@ Varje träff är en chunk, så vektorsökningen pekar ut rätt del av en fil.
 ### Klasserna
 
 - **`Main`** ansluter till Atlas och Redis, kontrollerar båda med en ping, skapar indexen med `createSearchIndexes()` och startar `CliApp` med Redis-klienten och databasen. Båda anslutningarna stängs när programmet avslutas. Når programmet inte Atlas eller Redis skrivs ett kort felmeddelande i stället för en stacktrace.
-- **`CliApp`** är menyn. Den börjar med lägesvalet (`start`), där val 1 är enkelt läge (`runSimple`) och val 2 debugläget (`runAdvanced`). Enkelt läge frågar om import och skickar sedan varje fråga till `runChain`, som kör `runFullTextSearch`, `runVectorSearch`, `showHistory` och `showStats` i tur och ordning. Den avgör vilka filer som ska importeras: en fil, eller alla `.txt` och `.md` direkt i en katalog (inte underkataloger). Båda sökningarna är delade i två: `fullTextSearch` och `vectorSearch` läser och kontrollerar frågan, och `runFullTextSearch` och `runVectorSearch` söker med en färdig fråga, så att val 5 (`rerunSearch`) kan köra om en fråga från historiken utan att fråga igen. `start` nollställer räknarna med `resetStats` innan lägesvalet visas. `countSearch` räknar varje fråga med `INCR` på `stats:searches`, en gång i val 2, 3 och 5 och en gång per fråga i enkelt läge. `saveHistory` sparar varje sökning med `LPUSH` och `LTRIM` i listan `recent:queries`. Val 4 (`showHistory`) läser listan med `LRANGE`, och val 6 (`showStats`) läser räknarna med `GET`: antal sökningar, HIT och MISS. Cachen sköts av `printFromCache`, `printAndCache` och `clearCache` (se Cache ovan).
+- **`CliApp`** är menyn. Den börjar med lägesvalet (`start`), där val 1 är enkelt läge (`runSimple`) och val 2 debugläget (`runAdvanced`). Enkelt läge frågar om import och skickar sedan varje fråga till `runChain`, som kör `runFullTextSearch`, `runVectorSearch`, `showHistory` och `showStats` i tur och ordning. Den avgör vilka filer som ska importeras: en fil, eller alla `.txt`, `.md` och `.pdf` direkt i en katalog (inte underkataloger). Båda sökningarna är delade i två: `fullTextSearch` och `vectorSearch` läser och kontrollerar frågan, och `runFullTextSearch` och `runVectorSearch` söker med en färdig fråga, så att val 5 (`rerunSearch`) kan köra om en fråga från historiken utan att fråga igen. `start` nollställer räknarna med `resetStats` innan lägesvalet visas. `countSearch` räknar varje fråga med `INCR` på `stats:searches`, en gång i val 2, 3 och 5 och en gång per fråga i enkelt läge. `saveHistory` sparar varje sökning med `LPUSH` och `LTRIM` i listan `recent:queries`. Val 4 (`showHistory`) läser listan med `LRANGE`, och val 6 (`showStats`) läser räknarna med `GET`: antal sökningar, HIT och MISS. Cachen sköts av `printFromCache`, `printAndCache` och `clearCache` (se Cache ovan).
 - **`DocumentImporter`** importerar en fil i taget enligt stegen ovan, och läser tillbaka ett nytt dokument för att kontrollera att innehållet kom fram. Den får databasen från `CliApp`, så hela importen av en katalog går över samma anslutning till Atlas som resten av appen.
 - **`MongoConnection`** läser `MONGO_URI`, öppnar databasen `grupparbete` och skapar indexen i `createSearchIndexes()`: text-indexet på `bilar` och, om det saknas, vektorindexet `vector_index` på `chunks`.
 - **`RedisConnection`** ansluter till Redis på `localhost:6379` med Jedis (`RedisClient`) och lämnar klienten till `CliApp`.
@@ -352,9 +355,10 @@ I Redis (lokalt, inte delat i gruppen):
 | --- | --- | --- |
 | Sökvägen finns inte | Skriver "Hittar inte: <sökväg>" | Klar |
 | Ogiltig sökväg | Skriver "Ogiltig sökväg: <sökväg>" | Klar |
-| Format som inte stöds (t.ex. `.csv`, `.pdf`) | Skriver "Stöds inte: <fil>" och fortsätter | Klar |
+| Format som inte stöds (t.ex. `.csv`, `.png`) | Skriver "Stöds inte: <fil>" och fortsätter | Klar |
 | Samma fil igen, oförändrad | Skriver "Filen har redan importerats och är oförändrad." | Klar |
 | Samma innehåll under en annan sökväg | Skriver "Samma innehåll finns redan i databasen." (samma SHA-256) | Klar |
+| PDF utan text (bara bilder) eller trasig PDF | Utan text: "Filen är tom." Trasig: "Kunde inte läsa filen: …" | Klar |
 | Fel i en fil i en katalog | Skriver felet och fortsätter med nästa fil | Klar |
 | Tom fil (0 byte eller bara blanksteg) | Skriver "Filen är tom." och sparar inget | Klar |
 | Uppdaterad fil (samma sökväg, nytt innehåll) | Uppdaterar dokumentet och byter dess chunks mot nya; skriver "Dokumentet har uppdaterats." | Klar |
@@ -405,6 +409,7 @@ Konstruktorn `new Chunker(maxChars, overlapChars)` gör att gränserna kan ändr
 | `bransletyper.md`, `motortyper.md` | Bensin, diesel, HVO100, E85, gas och el; mildhybrid, elhybrid, laddhybrid och elbil |
 | `kopia-av-volvo-xc60.md` | Kantfall: samma innehåll som `volvo-xc60.md` |
 | `tom.txt` | Kantfall: tom fil |
+| `volvo-240.pdf` | PDF: kaross, säkerhet, motorer och 240 Turbo |
 | `bilregister.csv` | Kantfall: format som inte stöds |
 
 Exempel på frågor till demon: `BioPower` och `TDI` i val 2 (exakta ord), `elbil från USA` och `vilket märke fuskade med avgaserna?` i val 3 (betydelse, utan samma ord som i texten).
@@ -419,10 +424,11 @@ Uppgifterna om bilarna är förenklade och skrivna som testmaterial.
 mvn verify
 ```
 
-kör 26 tester med JUnit 6:
+kör 32 tester med JUnit 6:
 
 - **`ChunkerTest`** (12 tester): tom text, en chunk för kort text, flera chunks för lång text, högst `maxChars` tecken per chunk, överlapp på högst `overlapChars` tecken, att ingen mening försvinner, att ingen chunk bara består av överlapp, att en lång mening inte delas och att ogiltiga gränser ger ett undantag.
-- **`CliAppTest`** (14 tester): vilka filändelser som godkänns, och utdraget som sökningarna visar.
+- **`CliAppTest`** (16 tester): vilka filändelser som godkänns, och utdraget som sökningarna visar.
+- **`DocumentImporterTest`** (4 tester): texten ur `volvo-240.pdf` med å, ä och ö, att en `.md` läses som vanlig text, att en PDF utan text räknas som tom och att en trasig PDF ger `IOException`.
 
 GitHub Actions (`.github/workflows/ci.yml`) kör `mvn verify` med Java 27 vid varje push till `main` och varje pull request. Importen och sökningarna testas inte där, eftersom `MONGO_URI` och Ollama saknas i CI.
 
@@ -434,12 +440,13 @@ src/main/java/dokumentlasaren/
 ├── MongoConnection.java    MONGO_URI → databasen grupparbete, skapar indexen
 ├── RedisConnection.java    Redis på localhost:6379
 ├── CliApp.java             lägesval, menyn, valet av filer, fulltext- och vektorsökning
-├── DocumentImporter.java   läser en fil, SHA-256, sparar i bilar och chunks med embeddings
+├── DocumentImporter.java   läser en fil (även PDF), SHA-256, sparar i bilar och chunks med embeddings
 ├── Chunker.java            delar text i chunks
 └── EmbeddingService.java   hämtar en vektor från Ollama (bge-m3)
 src/test/java/dokumentlasaren/
 ├── ChunkerTest.java
-└── CliAppTest.java
+├── CliAppTest.java
+└── DocumentImporterTest.java
 testdata/bilar/             testmaterial med biltema
 .github/workflows/ci.yml    GitHub Actions
 ```
