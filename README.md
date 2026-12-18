@@ -115,7 +115,17 @@ Antal MISS: 2
 Ställ en fråga (tom rad = tillbaka):
 ```
 
-Svarar man `j` frågar appen efter en fil eller katalog, som i val 1. Samma fråga körs med båda sökningarna, så att skillnaden syns: fulltextsökningen kräver samma ord, medan vektorsökningen hittar samma betydelse. Varje fråga räknas därför som två sökningar och ger två rader i historiken. Statistiken i exemplet gäller en tom Redis. Ställs samma fråga igen svarar båda sökningarna från cachen med `[HIT …]`. En tom rad går tillbaka till lägesvalet.
+Svarar man `j` visar appen först sökvägarna till testmaterialet, så att de kan kopieras och klistras in vid en demo. Sedan frågar den efter en fil eller katalog, som i val 1:
+
+```
+Vill du importera filer först? (j/n): j
+Testmaterial att klistra in:
+  Hela katalogen: testdata\bilar
+  En fil:         testdata\bilar\volvo-v70.md
+Fil eller katalog: testdata\bilar
+```
+
+En sökväg visas bara om den finns, till exempel inte om appen startas från en annan mapp än projektmappen. Samma fråga körs med båda sökningarna, så att skillnaden syns: fulltextsökningen kräver samma ord, medan vektorsökningen hittar samma betydelse. Varje fråga räknas därför som två sökningar och ger två rader i historiken. Statistiken i exemplet gäller en tom Redis. Ställs samma fråga igen svarar båda sökningarna från cachen med `[HIT …]`. En tom rad går tillbaka till lägesvalet.
 
 ### Debugläge
 
