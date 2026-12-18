@@ -8,7 +8,7 @@ import com.mongodb.client.model.Indexes;
 import org.bson.Document;
 import com.mongodb.client.model.SearchIndexModel;
 import com.mongodb.client.model.SearchIndexType;
-
+import java.util.ArrayList;
 import java.util.List;
 
 public final class  MongoConnection implements AutoCloseable {
@@ -33,7 +33,7 @@ public final class  MongoConnection implements AutoCloseable {
         //Startar funktionen för text-index i Atlas
         MongoCollection<Document> documentsCollection = this.database.getCollection("bilar");
         documentsCollection.createIndex(Indexes.compoundIndex(
-                Indexes.text("path"),
+                Indexes.text("originalPath"),
                 Indexes.text("content")));
 
         //Startar vectorindex-funktionen i Atlas
