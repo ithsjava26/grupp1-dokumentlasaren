@@ -80,9 +80,52 @@ public class CliApp {
         } while (running);
     }
 
-    // Enkelt läge: import, sökning och träffar i ett och samma flöde. Inte byggt än.
+    // Enkelt läge: frågar om import, och kör sedan hela kedjan för varje fråga
+    // (fulltext, vektor, historik och statistik), samma som val 1–6 i debugläget.
     private void runSimple() {
-        IO.println("Enkelt läge är inte klart än. Välj 2 för debugläget.");
+        IO.println("""
+                Enkelt läge
+                ====================""");
+
+        // Import först, om användaren vill
+        String svar = IO.readln("Vill du importera filer först? (j/n): ");
+        if (svar == null) {
+            return; // Inmatningen tog slut
+        }
+        if (svar.trim().equalsIgnoreCase("j")) { // j eller J = ja, allt annat = nej
+            importPath(); // Samma som val 1 i debugläget
+        }
+
+        // Fråga efter frågor tills användaren skriver en tom rad
+        while (true) {
+            // \n ger en tom rad före frågan, så att det blir luft efter förra svaret
+            String query = IO.readln("\nStäll en fråga (tom rad = tillbaka): ");
+            if (query == null || query.isBlank()) {
+                IO.println("Tillbaka till lägesvalet");
+                return; // Lämnar enkelt läge, start() visar lägesvalet igen
+            }
+            runChain(query.strip()); // Kör hela kedjan för frågan
+        }
+    }
+
+    /**
+     * Kör allt i en kedja vid enkelt läge: fulltext, vektor, historik och statistik.
+     * Samma som val 2, 3, 4 och 6 i debugläget.
+     *
+     * @param query frågan, redan utan blanksteg i början och slutet
+     */
+    private void runChain(String query) {
+        IO.println("\n== Fulltextsökning ==");  // Samma ord som i frågan
+        runFullTextSearch(query);
+
+        IO.println("\n== Vektorsökning ==");    // Samma betydelse som frågan
+        runVectorSearch(query);
+
+        IO.println("\n== Historik ==");         // Val 4
+        showHistory();
+
+        IO.println("\n== Statistik ==");        // Val 6
+        showStats();
     }
 
     // Debugläge (avancerat): varje del har ett eget menyval. "e" går tillbaka till lägesvalet.
@@ -313,8 +356,9 @@ public class CliApp {
     /**
      * Hjälpmetod för MISS
      * Skriver ut ett nytt sökresultat och sparar det i Redis.
-     *  Redis raderar det själv efter 10 minuter.
-     * @param key nyckeln i Redis, tex "cache:text:volvo"
+     * Redis raderar det själv efter 10 minuter.
+     *
+     * @param key    nyckeln i Redis, tex "cache:text:volvo"
      * @param result hela utskriften från sökningen
      */
     private void printAndCache(String key, String result) {
