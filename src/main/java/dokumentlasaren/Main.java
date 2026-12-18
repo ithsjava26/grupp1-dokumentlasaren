@@ -8,6 +8,7 @@ public class Main {
         try (MongoConnection mongo = new MongoConnection();
              RedisConnection redis = new RedisConnection()) {
             mongo.ping();
+            mongo.createSearchIndexes();
             System.out.println("Ansluten till Atlas, databas: " + mongo.getDatabase().getName());
             System.out.println("Ansluten till Redis: " + redis.ping());
             new CliApp(redis.getClient()).start();
