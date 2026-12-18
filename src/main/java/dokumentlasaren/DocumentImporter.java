@@ -20,15 +20,20 @@ public class DocumentImporter {
 
     // Gör om varje chunk till en vektor med Ollama (bge-m3)
     private final EmbeddingService embeddingService = new EmbeddingService();
+    // Databasen delas med resten av appen
+    private final MongoDatabase database;
+
+    // Tar emot databasen från CliApp
+    public DocumentImporter(MongoDatabase database) {
+        this.database = database;
+    }
 
     // Importerar en fil. Anropas från CliApp.importFile(), som skickar in sökvägen
     // användaren valt (en enskild fil, eller en fil i taget från en katalog).
     public void readFile(Path path) throws IOException, NoSuchAlgorithmException {
-        System.out.println("readFile har startat");
 
-        try (MongoConnection mongoConnection = new MongoConnection()) {
 
-            MongoDatabase database = mongoConnection.getDatabase();
+
 
             String content = Files.readString(path);
 
@@ -131,7 +136,7 @@ public class DocumentImporter {
             }
 
 
-        }
+
     }
 
     // Delar upp texten med Chunker och gör ett dokument per chunk till collection chunks,
