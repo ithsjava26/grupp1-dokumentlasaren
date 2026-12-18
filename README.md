@@ -7,14 +7,14 @@ En Java-CLI som läser in textdokument (`.txt` och `.md`) till MongoDB. Målet �
 | Del | Status |
 | --- | --- |
 | Anslutning till MongoDB Atlas | Klar |
-| Meny i terminalen (`CliApp`) | Klar: lägesval vid start (enkelt läge och debugläge), import (val 1), fulltextsökning (val 2), vektorsökning (val 3), historik (val 4) och statistik (val 6); val 5 svarar "Inte klar än" |
+| Meny i terminalen (`CliApp`) | Klar: lägesval vid start (enkelt läge och debugläge), import (val 1), fulltextsökning (val 2), vektorsökning (val 3), historik (val 4), kör om en sökning (val 5) och statistik (val 6) |
 | Import av en fil eller en katalog | Klar: sparar sökvägen, hoppar över tomma filer, uppdaterar en ändrad fil och kontrollerar att dokumentet sparats |
 | Dubblettkontroll med SHA-256 | Klar |
 | Uppdelning av text i chunks (`Chunker`) | Klar: varje fil delas i chunks som sparas i `chunks` |
 | Embeddings med Ollama (bge-m3) | Klar: varje chunk får en vektor med 1024 tal vid import, och frågan i val 3 blir en vektor |
 | Index i Atlas | Klar: text-index på `bilar` och vektorindex på `chunks`, skapas av appen vid start |
 | Fulltextsökning och vektorsökning | Klar: val 2 och val 3 visar de 5 bästa träffarna med poäng |
-| Redis: cache, räknare och historik | Påbörjad: räknar sökningar (`stats:searches`, val 6) och sparar de 10 senaste frågorna (`recent:queries`, val 4); kör om (val 5) är påbörjad och cache återstår |
+| Redis: cache, räknare och historik | Klar: räknar sökningar och cache-träffar (val 6), sparar de 10 senaste frågorna (val 4), kör om en sökning (val 5) och cachar svaren från val 2 och 3 i 10 minuter; cachen töms efter en import |
 
 ## Krav
 
@@ -140,21 +140,53 @@ Fråga: elbil från USA
 
 Likheten går från 0 till 1, och högre betyder mer lik betydelse. Atlas returnerar träffarna redan sorterade.
 
-### Val 4 och 6: historik och statistik
+### Val 4, 5 och 6: historik, kör om och statistik
 
-En tom sökning ger "Ingen fråga angiven". Varje sökning som inte är tom räknas i Redis och sparas först i historiken, där de 10 senaste frågorna behålls. Val 4 visar historiken med den senaste överst, och val 6 visar antalet sökningar:
+En tom sökning ger "Ingen fråga angiven". Varje sökning som inte är tom räknas i Redis och sparas först i historiken, där de 10 senaste frågorna behålls. Varje rad börjar med typen av sökning, `text:` eller `vektor:`. Val 4 visar historiken med den senaste överst, och val 6 visar antalet sökningar och hur många av dem som svarade från cachen:
 
 ```
 Välj menyalternativ: 4
 Senaste sökningarna:
-vilken bil kan tankas med sprit?
-BioPower
+vektor: elbil från USA
+text: BioPower
 
 Välj menyalternativ: 6
 Antal sökningar: 2
+Antal HIT: 0
+Antal MISS: 2
 ```
 
-Finns ingen historik än skriver val 4 "Ingen historik finns ännu", och val 6 skriver "Inga sökningar registrerade" om ingen har sökt. Val 5 svarar "Inte klar än".
+Val 5 visar historiken med nummer och kör om den sökning som väljs. Typen före kolonet avgör om det blir en fulltextsökning eller en vektorsökning:
+
+```
+Välj menyalternativ: 5
+1. vektor: elbil från USA
+2. text: BioPower
+Vilken sökning vill du köra om? 2
+1. testdata\bilar\saab-9-3.md  (poäng 0,76)
+   # Saab 9-3 Saab 9-3 var en mellanklassbil från svenska Saab Automobile i Trollhättan. ...
+[HIT: från Redis-cache, 512 sekunder kvar]
+```
+
+Ett nummer som inte finns i listan, text eller en tom rad ger ett felmeddelande. Rader som sparades innan typen fanns körs som fulltextsökning. Finns ingen historik än skriver val 4 och 5 "Ingen historik finns ännu", och val 6 skriver "Inga sökningar registrerade" om ingen har sökt.
+
+### Cache: HIT och MISS
+
+Svaren från val 2 och 3 sparas i Redis i 10 minuter. Samma fråga igen, även med andra stora och små bokstäver, svarar direkt från Redis:
+
+```
+Fråga: Volvo
+1. testdata\bilar\volvo-v70.md  (poäng 1,59)
+   ...
+[MISS: hämtat från Atlas, sparat i Redis i 10 min]
+
+Fråga: volvo
+1. testdata\bilar\volvo-v70.md  (poäng 1,59)
+   ...
+[HIT: från Redis-cache, 587 sekunder kvar]
+```
+
+Vid en HIT i val 3 anropas varken Ollama eller Atlas, så en fråga som finns i cachen fungerar även när Ollama inte är igång. Efter en import (val 1) töms cachen, så att gamla svar inte visas efter ny data.
 
 ## Så hänger det ihop
 
@@ -171,7 +203,7 @@ Main ──► CliApp
            ├─ val 3  vektor   ──► EmbeddingService ──► Ollama, lokalt   (frågan blir en vektor)
            │                  └─► Atlas: chunks  ($vectorSearch, vector_index) ──► bilar ($lookup)
            │
-           └─ val 2–6         ──► Redis, lokalt  (stats:searches, recent:queries)
+           └─ val 1–6         ──► Redis, lokalt  (cache:*, stats:*, recent:queries)
 ```
 
 Bara Atlas ligger i molnet. Ollama och Redis körs lokalt, så den som importerar en fil gör det med sin egen Ollama, men alla söker sedan i samma data i Atlas.
@@ -184,6 +216,15 @@ Bara Atlas ligger i molnet. Ollama och Redis körs lokalt, så den som importera
 4. Finns samma innehåll under en annan sökväg hoppas filen över som dubblett.
 5. Annars delar `Chunker` texten i chunks, och `EmbeddingService` hämtar en vektor för varje chunk från Ollama.
 6. Först när alla vektorer finns sparas dokumentet i `bilar` och dess chunks i `chunks`. Svarar inte Ollama sparas alltså ingenting, och filen kan importeras igen.
+
+### Cache (val 2 och 3)
+
+1. `saveSearch` räknar sökningen och sparar den i historiken med typen först.
+2. `printFromCache` hämtar `cache:text:<fråga>` eller `cache:vektor:<fråga>` med `GET`, med frågan i små bokstäver. Finns svaret skrivs det ut med `[HIT: …]` och sökningen avslutas.
+3. Annars samlas utskriften i en `StringBuilder` medan sökningen körs, och `printAndCache` skriver ut den och sparar den med `SETEX` i 600 sekunder (`CACHE_EXPIRATION_TIME`). Redis tar bort nyckeln själv när tiden gått ut.
+4. `clearCache` tar bort alla nycklar som börjar med `cache:` efter en import.
+
+Cachen sparar den färdiga utskriften som text, så inget behöver göras om till JSON. Ett felmeddelande från Atlas eller Ollama sparas aldrig.
 
 ### Fulltextsökning (val 2)
 
@@ -202,7 +243,7 @@ Varje träff är en chunk, så vektorsökningen pekar ut rätt del av en fil.
 ### Klasserna
 
 - **`Main`** ansluter till Atlas och Redis, kontrollerar båda med en ping, skapar indexen med `createSearchIndexes()` och startar `CliApp` med Redis-klienten och databasen. Båda anslutningarna stängs när programmet avslutas. Når programmet inte Atlas eller Redis skrivs ett kort felmeddelande i stället för en stacktrace.
-- **`CliApp`** är menyn. Den börjar med lägesvalet (`start`), där val 1 är enkelt läge (`runSimple`) och val 2 debugläget (`runAdvanced`). Den avgör vilka filer som ska importeras: en fil, eller alla `.txt` och `.md` direkt i en katalog (inte underkataloger). Båda sökningarna är delade i två: `fullTextSearch` och `vectorSearch` läser och kontrollerar frågan, och `runFullTextSearch` och `runVectorSearch` söker med en färdig fråga, så att val 5 kan köra om en fråga från historiken utan att fråga igen. Varje sökning räknas med `INCR` på `stats:searches` och sparas med `LPUSH` och `LTRIM` i listan `recent:queries`. Val 4 (`showHistory`) läser listan med `LRANGE`, och val 6 (`showStats`) läser räknaren med `GET`.
+- **`CliApp`** är menyn. Den börjar med lägesvalet (`start`), där val 1 är enkelt läge (`runSimple`) och val 2 debugläget (`runAdvanced`). Den avgör vilka filer som ska importeras: en fil, eller alla `.txt` och `.md` direkt i en katalog (inte underkataloger). Båda sökningarna är delade i två: `fullTextSearch` och `vectorSearch` läser och kontrollerar frågan, och `runFullTextSearch` och `runVectorSearch` söker med en färdig fråga, så att val 5 (`rerunSearch`) kan köra om en fråga från historiken utan att fråga igen. `saveSearch` räknar varje sökning med `INCR` på `stats:searches` och sparar den med `LPUSH` och `LTRIM` i listan `recent:queries`. Val 4 (`showHistory`) läser listan med `LRANGE`, och val 6 (`showStats`) läser räknarna med `GET`: antal sökningar, HIT och MISS. Cachen sköts av `printFromCache`, `printAndCache` och `clearCache` (se Cache ovan).
 - **`DocumentImporter`** importerar en fil i taget enligt stegen ovan, och läser tillbaka ett nytt dokument för att kontrollera att innehållet kom fram.
 - **`MongoConnection`** läser `MONGO_URI`, öppnar databasen `grupparbete` och skapar indexen i `createSearchIndexes()`: text-indexet på `bilar` och, om det saknas, vektorindexet `vector_index` på `chunks`.
 - **`RedisConnection`** ansluter till Redis på `localhost:6379` med Jedis (`RedisClient`) och lämnar klienten till `CliApp`.
@@ -248,7 +289,10 @@ I Redis (lokalt, inte delat i gruppen):
 | Nyckel | Typ | Innehåll |
 | --- | --- | --- |
 | `stats:searches` | Sträng (tal) | Antal sökningar, ökas med `INCR` |
-| `recent:queries` | Lista | De 10 senaste frågorna, den senaste först |
+| `recent:queries` | Lista | De 10 senaste frågorna, den senaste först, t.ex. `text: Volvo` |
+| `cache:text:<fråga>` | Sträng, TTL 600 s | Utskriften från val 2 |
+| `cache:vektor:<fråga>` | Sträng, TTL 600 s | Utskriften från val 3 |
+| `stats:cache:hit`, `stats:cache:miss` | Sträng (tal) | Antal svar från cachen och antal sökningar som fick köras |
 
 ## Felhantering och kantfall
 
@@ -265,6 +309,8 @@ I Redis (lokalt, inte delat i gruppen):
 | Ollama är inte igång vid import | Skriver "Kunde inte skapa embeddings: ... Är Ollama igång med bge-m3?" och sparar inget för filen | Klar |
 | Ollama är inte igång vid vektorsökning | Skriver "Kunde inte nå Ollama: ..." | Klar |
 | Sökningen ger inga träffar | Skriver "Inga träffar för '<fråga>'" | Klar |
+| Ollama är inte igång, men frågan finns i cachen | Svarar från Redis med `[HIT: …]` | Klar |
+| Val 5 får ett nummer som inte finns, text eller en tom rad | Skriver ett felmeddelande och går tillbaka till menyn | Klar |
 | Sökväg inom citattecken | Skriver "Ogiltig sökväg" | Kvar |
 | `MONGO_URI` saknas | Skriver att miljövariabeln saknas och avslutar | Klar |
 | Atlas svarar inte | Skriver "Kunde inte nå Atlas: ..." och avslutar | Klar |
@@ -383,6 +429,9 @@ testdata/bilar/             testmaterial med biltema
 | #28 | Text-index och vektorindex skapas när appen startar | Björn |
 | #29 | `Chunker` städad | Björn |
 | #30 | Text-indexet på `originalPath` | Björn |
+| #31 | Val 2 söker med text-indexet | Robban |
+| #32 | Val 3 söker med vektorindexet, embeddings vid import och README | Robban |
+| #33 | Val 5 kör om en sökning från historiken, och README om valet av chunking | Robban |
 
 Hoppet över tomma filer och felaktiga sökvägar (Stefan) gick direkt till `main` utan PR.
 
@@ -390,7 +439,6 @@ Hoppet över tomma filer och felaktiga sökvägar (Stefan) gick direkt till `mai
 
 - Spara mer metadata (`fileName`, `importedAt`) i varje dokument.
 - Kontrollera chunkstorleken mot 300–500 tokens med `prompt_eval_count`.
-- Redis: kör om en sökning från historiken (val 5) och cache av sökresultat med TTL.
 - Ta bort felsökningsutskriften "readFile har startat" i `DocumentImporter`.
 - Enkelt läge: import, sökning och träffar i ett flöde inför demon.
 - Ta bort de gamla dokumenten i collection `documents`.
