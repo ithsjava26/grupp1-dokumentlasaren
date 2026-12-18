@@ -290,7 +290,7 @@ Nu får varje chunk vara högst 1 400 tecken och överlappningen högst 180 teck
 - fungerar det för både långa och korta meningar
 - blir chunkarna ungefär lika stora
 
-Konstruktorn `new Chunker(maxChars, overlapChars)` gör att gränserna kan ändras om vi senare behöver ett undantag eller vill anpassa storleken.
+Konstruktorn `new Chunker(maxChars, overlapChars)` gör att gränserna kan ändras om vi senare behöver ett undantag eller vill anpassa storleken. Den är också bra vid tester: med små gränser, som 100 och 20 tecken i `ChunkerTest`, räcker det med korta testtexter för att få flera chunks.
 
 ## Testmaterial
 
