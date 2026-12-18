@@ -1,6 +1,12 @@
 package dokumentlasaren;
 
 import com.mongodb.MongoException;
+import com.mongodb.client.MongoCollection;
+import com.mongodb.client.MongoDatabase;
+import com.mongodb.client.model.Filters;
+import com.mongodb.client.model.Projections;
+import com.mongodb.client.model.Sorts;
+import org.bson.Document;
 import redis.clients.jedis.RedisClient;
 
 import java.io.IOException;
@@ -28,8 +34,16 @@ public class CliApp {
     // Redis-klienten från Main, används för räknare och historik
     private final RedisClient redis;
 
-    public CliApp(RedisClient redis) {
+    // Databasen i Atlas från Main, används av fulltextsökningen (menyval 2)
+    private final MongoDatabase database;
+
+    // Antal träffar och längd på utdraget som fulltextsökningen visar
+    private static final int MAX_HITS = 5;
+    private static final int SNIPPET_LENGTH = 150;
+
+    public CliApp(RedisClient redis, MongoDatabase database) {
         this.redis = redis;
+        this.database = database;
     }
 
     // Ingången till programmet: användaren väljer läge. När ett läge avslutas
@@ -78,7 +92,7 @@ public class CliApp {
 
             switch (val) {
                 case "1" -> importPath();     // Import av fil eller katalog
-                case "2" -> fullTextSearch(); // Fulltextsökning (Stefan kopplar in sökningen)
+                case "2" -> fullTextSearch(); // Fulltextsökning med text-indexet i Atlas
                 case "3" -> vectorSearch();   // Vektorsökning (Björn kopplar in sökningen)
                 case "4" -> showHistory();    // Historik: de senaste sökningarna (Redis)
                 case "5" -> IO.println("Inte klar än"); // Kör om en sökning från historiken (Redis)
@@ -204,7 +218,8 @@ public class CliApp {
     /**
      * Kör en fulltextsökning med en färdig fråga.
      * Anropas av menyval 2 och senare av menyval 5 (kör om från historiken).
-     * Själva sökningen byggs av Stefan (FullTextSearch); här finns bara räknaren och historiken.
+     * Söker med text-indexet på bilar (originalPath och content) och visar de
+     * bästa träffarna först: poäng, sökväg och ett utdrag ur filen.
      *
      * @param query frågan, redan utan blanksteg i början och slutet
      */
@@ -212,7 +227,50 @@ public class CliApp {
         redis.incr("stats:searches");         // Menyval 6: räknar sökningen
         redis.lpush("recent:queries", query); // Menyval 4: sparar frågan först i historiken
         redis.ltrim("recent:queries", 0, 9);  // Menyval 4: behåller de 10 senaste
-        IO.println("Fulltextsökning är inte klar än: '" + query + "'");
+
+        MongoCollection<Document> bilar = database.getCollection("bilar");
+        int rank = 0;
+        try {
+            // $text söker med text-indexet; textScore är hur väl dokumentet matchar
+            for (Document doc : bilar.find(Filters.text(query))
+                    .projection(Projections.fields(
+                            Projections.include("originalPath", "path", "content"),
+                            Projections.metaTextScore("score")))
+                    .sort(Sorts.metaTextScore("score")) // bästa träffen först
+                    .limit(MAX_HITS)) {
+                rank++;
+                // Dokument importerade före PR #27 har sökvägen i "path" i stället för "originalPath"
+                String file = doc.getString("originalPath");
+                if (file == null) {
+                    file = doc.getString("path");
+                }
+                if (file == null) {
+                    file = "(okänd fil)"; // ännu äldre dokument sparades helt utan sökväg
+                }
+                IO.println(String.format("%d. %s  (poäng %.2f)", rank, file, doc.getDouble("score")));
+                IO.println("   " + snippet(doc.getString("content")));
+            }
+        } catch (MongoException e) {
+            IO.println("Kunde inte söka i Atlas: " + e.getMessage());
+            return;
+        }
+
+        if (rank == 0) {
+            IO.println("Inga träffar för '" + query + "'");
+        }
+    }
+
+    // Början av texten på en rad, högst SNIPPET_LENGTH tecken.
+    // Inte private, så att CliAppTest i samma paket kan testa den
+    static String snippet(String content) {
+        if (content == null) {
+            return "";
+        }
+        String oneLine = content.strip().replaceAll("\\s+", " ");
+        if (oneLine.length() <= SNIPPET_LENGTH) {
+            return oneLine;
+        }
+        return oneLine.substring(0, SNIPPET_LENGTH) + "...";
     }
 
     /**
