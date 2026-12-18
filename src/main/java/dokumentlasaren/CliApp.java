@@ -48,6 +48,10 @@ public class CliApp {
     //Hur länge ett sökresultat sparas i Redis-cachen, i sekunder (10 min)
     private static final int CACHE_EXPIRATION_TIME = 600;
 
+    // Testmaterialet som visas i enkelt läge, så att sökvägen kan klistras in vid demon
+    private static final Path DEMO_FOLDER = Path.of("testdata", "bilar");
+    private static final Path DEMO_FILE = DEMO_FOLDER.resolve("volvo-v70.md");
+
     public CliApp(RedisClient redis, MongoDatabase database) {
         this.redis = redis;
         this.database = database;
@@ -93,7 +97,8 @@ public class CliApp {
             return; // Inmatningen tog slut
         }
         if (svar.trim().equalsIgnoreCase("j")) { // j eller J = ja, allt annat = nej
-            importPath(); // Samma som val 1 i debugläget
+            printDemoPaths(); // Visar sökvägar som kan klistras in vid demon
+            importPath();     // Samma som val 1 i debugläget
         }
 
         // Fråga efter frågor tills användaren skriver en tom rad
@@ -126,6 +131,18 @@ public class CliApp {
 
         IO.println("\n== Statistik ==");        // Val 6
         showStats();
+    }
+
+    // Skriver ut sökvägar till testmaterialet, så att de kan kopieras och klistras in vid demon.
+    // Visar bara de sökvägar som finns, t.ex. om appen startas från en annan mapp.
+    private static void printDemoPaths() {
+        if (Files.isDirectory(DEMO_FOLDER)) {
+            IO.println("Testmaterial att klistra in:");
+            IO.println("  Hela katalogen: " + DEMO_FOLDER);
+        }
+        if (Files.isRegularFile(DEMO_FILE)) {
+            IO.println("  En fil:         " + DEMO_FILE);
+        }
     }
 
     // Debugläge (avancerat): varje del har ett eget menyval. "e" går tillbaka till lägesvalet.
