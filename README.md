@@ -278,6 +278,20 @@ Gränserna kan ändras med konstruktorn `new Chunker(maxChars, overlapChars)`. T
 
 Uppgiften kräver chunks på ungefär 300–500 tokens med 10–15 % överlapp. Med testmaterialet blir det två chunks per fil. En hel chunk blir 263–295 tokens, räknat som antal ord × 1,3. Den sista chunken i en fil är kortare, 65–194 tokens. Det verkliga antalet tokens kan kontrolleras med fältet `prompt_eval_count` i Ollamas svar.
 
+### Varför vi chunkar så här
+
+Valet växte fram i två steg: först chunking efter antal ord, sedan efter hela meningar. Med meningar kapas ingen mening mitt i, och sammanhanget i texten följer med.
+
+När vi testkörde mot vår databas blev chunkarna ganska små, i snitt motsvarande 130–150 tokens. Vi hade två val: öka antalet meningar per chunk och i överlappningen, eller utgå från antal tecken per chunk. Vi valde tecken, eftersom det är lättare att jämföra med ett ungefärligt antal tokens.
+
+Nu får varje chunk vara högst 1 400 tecken och överlappningen högst 180 tecken, men båda består fortfarande av hela meningar. På så sätt:
+
+- har varje chunk ett helt sammanhang och går att förstå när den läses för sig, vilket är det vektorsökningen jämför
+- fungerar det för både långa och korta meningar
+- blir chunkarna ungefär lika stora
+
+Konstruktorn `new Chunker(maxChars, overlapChars)` gör att gränserna kan ändras om vi senare behöver ett undantag eller vill anpassa storleken.
+
 ## Testmaterial
 
 `testdata/bilar/` innehåller dokument med biltema, skrivna för att testa både exakta ordträffar och sökning på betydelse:
