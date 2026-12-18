@@ -37,7 +37,10 @@ public class CliApp {
     // Databasen i Atlas från Main, används av fulltextsökningen (menyval 2)
     private final MongoDatabase database;
 
-    // Antal träffar och längd på utdraget som fulltextsökningen visar
+    // Gör om frågan i vektorsökningen (menyval 3) till en vektor med Ollama (bge-m3)
+    private final EmbeddingService embeddingService = new EmbeddingService();
+
+    // Antal träffar och längd på utdraget som sökningarna visar
     private static final int MAX_HITS = 5;
     private static final int SNIPPET_LENGTH = 150;
 
@@ -93,7 +96,7 @@ public class CliApp {
             switch (val) {
                 case "1" -> importPath();     // Import av fil eller katalog
                 case "2" -> fullTextSearch(); // Fulltextsökning med text-indexet i Atlas
-                case "3" -> vectorSearch();   // Vektorsökning (Björn kopplar in sökningen)
+                case "3" -> vectorSearch();   // Vektorsökning med vektorindexet i Atlas
                 case "4" -> showHistory();    // Historik: de senaste sökningarna (Redis)
                 case "5" -> IO.println("Inte klar än"); // Kör om en sökning från historiken (Redis)
                 case "6" -> showStats();      // Statistik: antal sökningar (Redis)
@@ -192,6 +195,10 @@ public class CliApp {
             IO.println("SHA-256 finns inte: " + e.getMessage());
         } catch (MongoException e) {
             IO.println("Kunde inte spara i Atlas: " + e.getMessage());
+        } catch (RuntimeException e) {
+            // EmbeddingService kastar RuntimeException när Ollama inte svarar.
+            // Embeddings räknas ut innan något sparas, så filen är inte halvsparad.
+            IO.println("Kunde inte skapa embeddings: " + e.getMessage() + " Är Ollama igång med bge-m3?");
         }
     }
 
@@ -290,7 +297,9 @@ public class CliApp {
     /**
      * Kör en vektorsökning med en färdig fråga.
      * Anropas av menyval 3 och senare av menyval 5 (kör om från historiken).
-     * Själva sökningen byggs av Björn (VectorSearch); här finns bara räknaren och historiken.
+     * Frågan blir en vektor i Ollama (bge-m3), och $vectorSearch i Atlas hittar de
+     * chunks vars vektorer ligger närmast. Atlas returnerar dem redan sorterade,
+     * med den mest lika först, så rank är bara ordningen i svaret.
      *
      * @param query frågan, redan utan blanksteg i början och slutet
      */
@@ -298,7 +307,50 @@ public class CliApp {
         redis.incr("stats:searches");         // Menyval 6: räknar sökningen
         redis.lpush("recent:queries", query); // Menyval 4: sparar frågan först i historiken
         redis.ltrim("recent:queries", 0, 9);  // Menyval 4: behåller de 10 senaste
-        IO.println("Vektorsökning är inte klar än: '" + query + "'");
+
+        List<Double> queryVector;
+        try {
+            queryVector = embeddingService.getEmbedding(query);
+        } catch (RuntimeException e) {
+            IO.println("Kunde inte nå Ollama: " + e.getMessage() + " Är Ollama igång med bge-m3?");
+            return;
+        }
+
+        List<Document> pipeline = List.of(
+                // Söker med vektorindexet på chunks.embedding (skapas i MongoConnection)
+                new Document("$vectorSearch", new Document("index", "vector_index")
+                        .append("path", "embedding")
+                        .append("queryVector", queryVector)
+                        .append("numCandidates", 100)
+                        .append("limit", MAX_HITS)),
+                // Hämtar filens sökväg från bilar, eftersom en chunk bara har documentId
+                new Document("$lookup", new Document("from", "bilar")
+                        .append("localField", "documentId")
+                        .append("foreignField", "_id")
+                        .append("as", "doc")),
+                new Document("$project", new Document("_id", 0)
+                        .append("chunkIndex", 1)
+                        .append("text", 1)
+                        .append("file", new Document("$first", "$doc.originalPath"))
+                        .append("score", new Document("$meta", "vectorSearchScore"))));
+
+        int rank = 0;
+        try {
+            for (Document hit : database.getCollection("chunks").aggregate(pipeline)) {
+                rank++;
+                String file = hit.getString("file") != null ? hit.getString("file") : "(okänd fil)";
+                IO.println(String.format("%d. %s, chunk %d  (likhet %.3f)",
+                        rank, file, hit.getInteger("chunkIndex", 0), hit.getDouble("score")));
+                IO.println("   " + snippet(hit.getString("text")));
+            }
+        } catch (MongoException e) {
+            IO.println("Kunde inte söka i Atlas: " + e.getMessage());
+            return;
+        }
+
+        if (rank == 0) {
+            IO.println("Inga träffar för '" + query + "'. Har filerna importerats med embeddings?");
+        }
     }
 
     /**

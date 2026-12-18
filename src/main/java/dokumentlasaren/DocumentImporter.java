@@ -11,11 +11,15 @@ import java.nio.file.Path;
 import java.io.IOException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 
 
 public class DocumentImporter {
+
+    // Gör om varje chunk till en vektor med Ollama (bge-m3)
+    private final EmbeddingService embeddingService = new EmbeddingService();
 
     // Importerar en fil. Anropas från CliApp.importFile(), som skickar in sökvägen
     // användaren valt (en enskild fil, eller en fil i taget från en katalog).
@@ -61,6 +65,10 @@ public class DocumentImporter {
                 }
 
                 ObjectId documentId = existingDocument.getObjectId("_id");
+
+                // Embeddings räknas ut först, så att inget ändras i Atlas om Ollama inte svarar.
+                List<Document> chunkDocuments = createChunks(documentId, content);
+
                 chunksCollection.deleteMany(
                         Filters.eq("documentId", documentId)
                 );
@@ -74,16 +82,7 @@ public class DocumentImporter {
 
                         )
                 );
-                List<String> chunks = new Chunker().chunkText(content);
-
-                for (int i = 0; i < chunks.size(); i++) {
-
-                    Document chunkDocument = new Document("documentId", documentId)
-                            .append("chunkIndex", i)
-                            .append("text", chunks.get(i));
-
-                    chunksCollection.insertOne(chunkDocument);
-                }
+                chunksCollection.insertMany(chunkDocuments);
 
                 System.out.println("Dokumentet har uppdaterats.");
                 return;
@@ -99,8 +98,14 @@ public class DocumentImporter {
                 return;
             }
 
+            // Dokumentets id skapas här, så att chunks och embeddings kan räknas ut
+            // innan något sparas. Svarar inte Ollama sparas varken dokument eller chunks.
+            ObjectId documentId = new ObjectId();
+            List<Document> chunkDocuments = createChunks(documentId, content);
+
             // Skapar ett dokument med informationen som ska sparas i databasen.
-            Document document = new Document("content", content)
+            Document document = new Document("_id", documentId)
+                    .append("content", content)
                     .append("sha256", hexHash)
                     .append("originalPath", path.toString());
 
@@ -108,20 +113,8 @@ public class DocumentImporter {
             //Sparat dokumentet i databasen.
             collection.insertOne(document);
 
-            //Hämtar dokumentets id.
-            ObjectId documentId = document.getObjectId("_id");
-
-            //Anropar Chunker.
-            List<String> chunks = new Chunker().chunkText(content);
-
-            for (int i = 0; i < chunks.size(); i++) {
-
-                Document chunkDocument = new Document("documentId", documentId)
-                        .append("chunkIndex", i)
-                        .append("text", chunks.get(i));
-
-                chunksCollection.insertOne(chunkDocument);
-            }
+            // Sparar dokumentets chunks, med en embedding var.
+            chunksCollection.insertMany(chunkDocuments);
 
 
             // Söker efter det sparade dokumentet med hjälp av dess hashvärde.
@@ -140,7 +133,23 @@ public class DocumentImporter {
 
         }
     }
+
+    // Delar upp texten med Chunker och gör ett dokument per chunk till collection chunks,
+    // med en embedding (1024 tal från bge-m3 i Ollama) som vektorindexet söker i.
+    // Används både för en ny fil och för en fil vars innehåll har ändrats.
+    // Kastar RuntimeException om Ollama inte svarar; då har inget sparats än.
+    private List<Document> createChunks(ObjectId documentId, String content) {
+        List<String> chunks = new Chunker().chunkText(content);
+        List<Document> chunkDocuments = new ArrayList<>();
+
+        for (int i = 0; i < chunks.size(); i++) {
+            String text = chunks.get(i);
+
+            chunkDocuments.add(new Document("documentId", documentId)
+                    .append("chunkIndex", i)
+                    .append("text", text)
+                    .append("embedding", embeddingService.getEmbedding(text)));
+        }
+        return chunkDocuments;
+    }
 }
-
-
-
