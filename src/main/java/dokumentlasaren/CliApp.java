@@ -98,7 +98,7 @@ public class CliApp {
                 case "2" -> fullTextSearch(); // Fulltextsökning med text-indexet i Atlas
                 case "3" -> vectorSearch();   // Vektorsökning med vektorindexet i Atlas
                 case "4" -> showHistory();    // Historik: de senaste sökningarna (Redis)
-                case "5" -> IO.println("Inte klar än"); // Kör om en sökning från historiken (Redis)
+                case "5" -> rerunSearch();    // Kör om en sökning från historiken (Redis)
                 case "6" -> showStats();      // Statistik: antal sökningar (Redis)
                 case "e" -> {
                     IO.println("Tillbaka till lägesvalet");
@@ -122,6 +122,58 @@ public class CliApp {
         IO.println("Senaste sökningarna:");
         for (String query : historik) {
             IO.println(query);
+        }
+    }
+
+    /**
+     * Menyval 5
+     * Visar historiken med nummer och kör om den sökning man väljer.
+     */
+    private void rerunSearch() {
+        // Hämta de 10 senaste sökningarna, nyast först
+        List<String> historik = redis.lrange("recent:queries", 0, 9);
+        if (historik.isEmpty()) {
+            IO.println("Ingen historik finns ännu");
+            return;
+        }
+
+        // Visa listan med nummer från 1
+        for (int i = 0; i < historik.size(); i++) {
+            IO.println((i + 1) + ". " + historik.get(i));
+        }
+
+        // Läs in numret
+        String val = IO.readln("Vilken sökning vill du köra om? ");
+        if (val == null || val.isBlank()) {
+            IO.println("Inget nummer angivet");
+            return;
+        }
+
+        // Gör om texten till ett tal, t.ex. "2" -> 2
+        int nr;
+        try {
+            nr = Integer.parseInt(val.trim());
+        } catch (NumberFormatException e) {
+            IO.println("Skriv ett nummer från listan");
+            return;
+        }
+
+        // Numret måste finnas i listan
+        if (nr < 1 || nr > historik.size()) {
+            IO.println("Välj ett nummer mellan 1 och " + historik.size());
+            return;
+        }
+
+        // Listan börjar på 0, därför nr - 1
+        String rad = historik.get(nr - 1);
+
+        // Ordet före kolonet säger vilken sökning det var
+        if (rad.startsWith("vektor: ")) {
+            runVectorSearch(rad.substring("vektor: ".length())); // ta bort "vektor: "
+        } else if (rad.startsWith("text: ")) {
+            runFullTextSearch(rad.substring("text: ".length()));  // ta bort "text: "
+        } else {
+            runFullTextSearch(rad); // gamla rader utan typ blir fulltextsökning
         }
     }
 
@@ -223,17 +275,27 @@ public class CliApp {
     }
 
     /**
+     * Sparar en sökning i Redis. Används av båda sökningarna.
+     *
+     * @param type  "text" eller "vektor", så att val 5 vet vilken sökning det var
+     * @param query frågan
+     */
+    private void saveSearch(String type, String query) {
+        redis.incr("stats:searches");                        // Val 6: räkna upp med 1
+        redis.lpush("recent:queries", type + ": " + query);  // Val 4 och 5: lägg först i listan
+        redis.ltrim("recent:queries", 0, 9);                 // Spara bara de 10 senaste
+    }
+
+    /**
      * Kör en fulltextsökning med en färdig fråga.
-     * Anropas av menyval 2 och senare av menyval 5 (kör om från historiken).
+     * Anropas av menyval 2 och menyval 5 (kör om från historiken).
      * Söker med text-indexet på bilar (originalPath och content) och visar de
      * bästa träffarna först: poäng, sökväg och ett utdrag ur filen.
      *
      * @param query frågan, redan utan blanksteg i början och slutet
      */
     private void runFullTextSearch(String query) {
-        redis.incr("stats:searches");         // Menyval 6: räknar sökningen
-        redis.lpush("recent:queries", query); // Menyval 4: sparar frågan först i historiken
-        redis.ltrim("recent:queries", 0, 9);  // Menyval 4: behåller de 10 senaste
+        saveSearch("text", query);
 
         MongoCollection<Document> bilar = database.getCollection("bilar");
         int rank = 0;
@@ -296,7 +358,7 @@ public class CliApp {
 
     /**
      * Kör en vektorsökning med en färdig fråga.
-     * Anropas av menyval 3 och senare av menyval 5 (kör om från historiken).
+     * Anropas av menyval 3 och menyval 5 (kör om från historiken).
      * Frågan blir en vektor i Ollama (bge-m3), och $vectorSearch i Atlas hittar de
      * chunks vars vektorer ligger närmast. Atlas returnerar dem redan sorterade,
      * med den mest lika först, så rank är bara ordningen i svaret.
@@ -304,9 +366,7 @@ public class CliApp {
      * @param query frågan, redan utan blanksteg i början och slutet
      */
     private void runVectorSearch(String query) {
-        redis.incr("stats:searches");         // Menyval 6: räknar sökningen
-        redis.lpush("recent:queries", query); // Menyval 4: sparar frågan först i historiken
-        redis.ltrim("recent:queries", 0, 9);  // Menyval 4: behåller de 10 senaste
+        saveSearch("vektor", query);
 
         List<Double> queryVector;
         try {
