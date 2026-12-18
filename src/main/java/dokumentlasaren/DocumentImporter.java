@@ -5,9 +5,6 @@ import com.mongodb.client.model.Filters;
 import com.mongodb.client.model.Updates;
 import org.bson.Document;
 import org.bson.types.ObjectId;
-import org.apache.pdfbox.Loader;
-import org.apache.pdfbox.pdmodel.PDDocument;
-import org.apache.pdfbox.text.PDFTextStripper;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -31,25 +28,6 @@ public class DocumentImporter {
         this.database = database;
     }
 
-    /**
-     * Läser texten i en fil.
-     * En .pdf öppnas med PDFBox, som plockar ut texten sida för sida.
-     * Allt annat (.txt och .md) läses som vanlig text.
-     * En PDF som bara innehåller bilder ger ingen text och räknas som tom.
-     *
-     * @param path filen som ska läsas
-     * @return texten i filen
-     * @throws IOException om filen inte går att läsa, t.ex. en trasig PDF
-     */
-    static String readText(Path path) throws IOException {
-        if (path.getFileName().toString().toLowerCase().endsWith(".pdf")) {
-            try (PDDocument pdf = Loader.loadPDF(path.toFile())) {
-                return new PDFTextStripper().getText(pdf);
-            }
-        }
-        return Files.readString(path);
-    }
-
     // Importerar en fil. Anropas från CliApp.importFile(), som skickar in sökvägen
     // användaren valt (en enskild fil, eller en fil i taget från en katalog).
     public void readFile(Path path) throws IOException, NoSuchAlgorithmException {
@@ -57,7 +35,7 @@ public class DocumentImporter {
 
 
 
-            String content = readText(path); // .txt och .md som text, .pdf med PDFBox
+            String content = Files.readString(path);
 
             // Tomma filer (0 byte eller bara blanksteg) sparas inte (Stefans kontroll)
             if (content.isBlank()) {
