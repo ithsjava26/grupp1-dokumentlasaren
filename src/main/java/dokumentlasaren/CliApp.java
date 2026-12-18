@@ -121,6 +121,8 @@ public class CliApp {
      * @param query frågan, redan utan blanksteg i början och slutet
      */
     private void runChain(String query) {
+        countSearch(); // Val 6: en fråga räknas en gång, fast den söks på två sätt
+
         IO.println("\n== Fulltextsökning ==");  // Samma ord som i frågan
         runFullTextSearch(query);
 
@@ -232,6 +234,8 @@ public class CliApp {
         // Listan börjar på 0, därför nr - 1
         String rad = historik.get(nr - 1);
 
+        countSearch(); // Val 6: en fråga
+
         // Ordet före kolonet säger vilken sökning det var
         if (rad.startsWith("vektor: ")) {
             runVectorSearch(rad.substring("vektor: ".length())); // ta bort "vektor: "
@@ -338,17 +342,26 @@ public class CliApp {
             IO.println("Ingen fråga angiven");
             return;
         }
+        countSearch(); // Val 6: en fråga
         runFullTextSearch(query.strip());
     }
 
     /**
-     * Sparar en sökning i Redis. Används av båda sökningarna.
+     * Räknar en fråga från användaren i Redis (val 6).
+     * Anropas en gång per fråga: i val 2, 3 och 5, och en gång i enkelt läge,
+     * fast enkelt läge kör både fulltext och vektor.
+     */
+    private void countSearch() {
+        redis.incr("stats:searches"); // Val 6: räkna upp med 1
+    }
+
+    /**
+     * Sparar en sökning i historiken i Redis. Används av båda sökningarna.
      *
      * @param type  "text" eller "vektor", så att val 5 vet vilken sökning det var
      * @param query frågan
      */
-    private void saveSearch(String type, String query) {
-        redis.incr("stats:searches");                        // Val 6: räkna upp med 1
+    private void saveHistory(String type, String query) {
         redis.lpush("recent:queries", type + ": " + query);  // Val 4 och 5: lägg först i listan
         redis.ltrim("recent:queries", 0, 9);                 // Spara bara de 10 senaste
     }
@@ -404,7 +417,7 @@ public class CliApp {
      * @param query frågan, redan utan blanksteg i början och slutet
      */
     private void runFullTextSearch(String query) {
-        saveSearch("text", query);
+        saveHistory("text", query);
 
         // Nyckeln i Redis, tex "cache:text:volvo". Små bokstäver, så att Volvo och volvo får samma svar
         String key = "cache:text:" + query.toLowerCase();
@@ -473,6 +486,7 @@ public class CliApp {
             IO.println("Ingen fråga angiven");
             return;
         }
+        countSearch(); // Val 6: en fråga
         runVectorSearch(query.strip());
     }
 
@@ -486,7 +500,7 @@ public class CliApp {
      * @param query frågan, redan utan blanksteg i början och slutet
      */
     private void runVectorSearch(String query) {
-        saveSearch("vektor", query);
+        saveHistory("vektor", query);
 
         // Nyckeln i Redis, t.ex. "cache:vektor:elbil från usa"
         String key = "cache:vektor:" + query.toLowerCase();

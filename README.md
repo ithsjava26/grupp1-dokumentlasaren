@@ -108,7 +108,7 @@ vektor: elbil från USA
 text: elbil från USA
 
 == Statistik ==
-Antal sökningar: 2
+Antal sökningar: 1
 Antal HIT: 0
 Antal MISS: 2
 
@@ -194,7 +194,7 @@ Likheten går från 0 till 1, och högre betyder mer lik betydelse. Atlas return
 
 #### Val 4, 5 och 6: historik, kör om och statistik
 
-En tom sökning ger "Ingen fråga angiven". Varje sökning som inte är tom räknas i Redis och sparas först i historiken, där de 10 senaste frågorna behålls. Varje rad börjar med typen av sökning, `text:` eller `vektor:`. Val 4 visar historiken med den senaste överst, och val 6 visar antalet sökningar och hur många av dem som svarade från cachen:
+En tom sökning ger "Ingen fråga angiven". Varje fråga som inte är tom räknas en gång i Redis. I enkelt läge räknas en fråga också en gång, fast den körs både som fulltext och som vektor, medan HIT och MISS räknas för varje sökning. Varje sökning sparas först i historiken, där de 10 senaste frågorna behålls. Varje rad börjar med typen av sökning, `text:` eller `vektor:`. Val 4 visar historiken med den senaste överst, och val 6 visar antalet sökningar och hur många av dem som svarade från cachen:
 
 ```
 Välj menyalternativ: 4
@@ -271,7 +271,7 @@ Bara Atlas ligger i molnet. Ollama och Redis körs lokalt, så den som importera
 
 ### Cache (val 2 och 3)
 
-1. `saveSearch` räknar sökningen och sparar den i historiken med typen först.
+1. `saveHistory` sparar sökningen i historiken med typen först. Frågan har redan räknats av `countSearch`, en gång per fråga.
 2. `printFromCache` hämtar `cache:text:<fråga>` eller `cache:vektor:<fråga>` med `GET`, med frågan i små bokstäver. Finns svaret skrivs det ut med `[HIT: …]` och sökningen avslutas.
 3. Annars samlas utskriften i en `StringBuilder` medan sökningen körs, och `printAndCache` skriver ut den och sparar den med `SETEX` i 600 sekunder (`CACHE_EXPIRATION_TIME`). Redis tar bort nyckeln själv när tiden gått ut.
 4. `clearCache` tar bort alla nycklar som börjar med `cache:` efter en import.
@@ -295,7 +295,7 @@ Varje träff är en chunk, så vektorsökningen pekar ut rätt del av en fil.
 ### Klasserna
 
 - **`Main`** ansluter till Atlas och Redis, kontrollerar båda med en ping, skapar indexen med `createSearchIndexes()` och startar `CliApp` med Redis-klienten och databasen. Båda anslutningarna stängs när programmet avslutas. Når programmet inte Atlas eller Redis skrivs ett kort felmeddelande i stället för en stacktrace.
-- **`CliApp`** är menyn. Den börjar med lägesvalet (`start`), där val 1 är enkelt läge (`runSimple`) och val 2 debugläget (`runAdvanced`). Enkelt läge frågar om import och skickar sedan varje fråga till `runChain`, som kör `runFullTextSearch`, `runVectorSearch`, `showHistory` och `showStats` i tur och ordning. Den avgör vilka filer som ska importeras: en fil, eller alla `.txt` och `.md` direkt i en katalog (inte underkataloger). Båda sökningarna är delade i två: `fullTextSearch` och `vectorSearch` läser och kontrollerar frågan, och `runFullTextSearch` och `runVectorSearch` söker med en färdig fråga, så att val 5 (`rerunSearch`) kan köra om en fråga från historiken utan att fråga igen. `saveSearch` räknar varje sökning med `INCR` på `stats:searches` och sparar den med `LPUSH` och `LTRIM` i listan `recent:queries`. Val 4 (`showHistory`) läser listan med `LRANGE`, och val 6 (`showStats`) läser räknarna med `GET`: antal sökningar, HIT och MISS. Cachen sköts av `printFromCache`, `printAndCache` och `clearCache` (se Cache ovan).
+- **`CliApp`** är menyn. Den börjar med lägesvalet (`start`), där val 1 är enkelt läge (`runSimple`) och val 2 debugläget (`runAdvanced`). Enkelt läge frågar om import och skickar sedan varje fråga till `runChain`, som kör `runFullTextSearch`, `runVectorSearch`, `showHistory` och `showStats` i tur och ordning. Den avgör vilka filer som ska importeras: en fil, eller alla `.txt` och `.md` direkt i en katalog (inte underkataloger). Båda sökningarna är delade i två: `fullTextSearch` och `vectorSearch` läser och kontrollerar frågan, och `runFullTextSearch` och `runVectorSearch` söker med en färdig fråga, så att val 5 (`rerunSearch`) kan köra om en fråga från historiken utan att fråga igen. `countSearch` räknar varje fråga med `INCR` på `stats:searches`, en gång i val 2, 3 och 5 och en gång per fråga i enkelt läge. `saveHistory` sparar varje sökning med `LPUSH` och `LTRIM` i listan `recent:queries`. Val 4 (`showHistory`) läser listan med `LRANGE`, och val 6 (`showStats`) läser räknarna med `GET`: antal sökningar, HIT och MISS. Cachen sköts av `printFromCache`, `printAndCache` och `clearCache` (se Cache ovan).
 - **`DocumentImporter`** importerar en fil i taget enligt stegen ovan, och läser tillbaka ett nytt dokument för att kontrollera att innehållet kom fram. Den får databasen från `CliApp`, så hela importen av en katalog går över samma anslutning till Atlas som resten av appen.
 - **`MongoConnection`** läser `MONGO_URI`, öppnar databasen `grupparbete` och skapar indexen i `createSearchIndexes()`: text-indexet på `bilar` och, om det saknas, vektorindexet `vector_index` på `chunks`.
 - **`RedisConnection`** ansluter till Redis på `localhost:6379` med Jedis (`RedisClient`) och lämnar klienten till `CliApp`.
@@ -340,7 +340,7 @@ I Redis (lokalt, inte delat i gruppen):
 
 | Nyckel | Typ | Innehåll |
 | --- | --- | --- |
-| `stats:searches` | Sträng (tal) | Antal sökningar, ökas med `INCR` |
+| `stats:searches` | Sträng (tal) | Antal frågor, ökas med `INCR` en gång per fråga |
 | `recent:queries` | Lista | De 10 senaste frågorna, den senaste först, t.ex. `text: Volvo` |
 | `cache:text:<fråga>` | Sträng, TTL 600 s | Utskriften från val 2 |
 | `cache:vektor:<fråga>` | Sträng, TTL 600 s | Utskriften från val 3 |
