@@ -46,13 +46,13 @@ Starta sedan om IntelliJ så att variabeln läses in. Kontrollera i ett nytt Pow
 
 **I IntelliJ:** öppna `Main.java` och klicka på den gröna pilen bredvid `main`.
 
-För att å, ä och ö ska fungera i sökvägar och utskrifter: **Run → Edit Configurations → Main → Modify options → Add VM options** och skriv:
+Körkonfigurationen `Main` följer med i repot (`.run/Main.run.xml`) och har redan de VM-options som behövs för att å, ä och ö ska fungera i frågor, sökvägar och utskrifter:
 
 ```
 -Dstdin.encoding=UTF-8 -Dstdout.encoding=UTF-8
 ```
 
-Utan den inställningen läser Java inmatningen som Cp1252, och en sökväg som innehåller till exempel `Javakåd` hittas inte.
+Utan dem läser Java inmatningen som Cp1252. Då blir till exempel "sökningar" till "sÃ¶kningar" i historiken, och en sökväg som innehåller `Javakåd` hittas inte. Finns det redan en egen konfiguration som heter `Main` utan dessa VM-options: ta bort den under **Run → Edit Configurations**, så används den som följer med repot.
 
 **I terminalen:**
 
@@ -498,6 +498,7 @@ testdata/bilar/             testmaterial med biltema
 | #38 | `DocumentImporter` använder appens anslutning till Atlas i stället för en ny per fil, och felsökningsutskriften är borttagen | Stefan |
 | #39 | README: PR #37 och #38 i tabellen, importexemplet utan felsökningsutskrift | Robban |
 | #40 | Enkelt läge räknar en fråga en gång i `stats:searches`, fast den söks både med fulltext och vektor (`countSearch` och `saveHistory`) | Robban |
+| #41 | Räknarna för sökningar, HIT och MISS nollställs varje gång appen startar (`resetStats`) | Robban |
 
 Hoppet över tomma filer och felaktiga sökvägar (Stefan) gick direkt till `main` utan PR.
 
