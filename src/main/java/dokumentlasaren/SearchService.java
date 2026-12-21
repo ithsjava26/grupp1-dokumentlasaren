@@ -11,11 +11,12 @@ import java.util.List;
 
 /*
  * Sökningarna i Atlas. Klassen söker och lämnar tillbaka träffarna, men skriver
- * aldrig ut något: utskrifterna och cachen sköter CliApp.
+ * aldrig ut något: utskrifterna sköter CliApp och cachen RedisCache.
+ * CliApp anropar bara SearchService vid MISS, alltså när svaret inte finns i Redis.
  *
  * Kedjan vid en sökning:
  *   CliApp -> search.fullText(fråga)  $text med text-indexet på bilar
- *   CliApp -> search.vector(fråga)    Ollama gör frågan till en vektor,
+ *   CliApp -> search.vector(fråga)    EmbeddingService (Ollama) gör frågan till en vektor,
  *                                     $vectorSearch med vektorindexet på chunks
  */
 public class SearchService {
