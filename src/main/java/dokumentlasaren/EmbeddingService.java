@@ -43,7 +43,16 @@ public class EmbeddingService {
             JsonNode rootNode = mapper.readTree(response.body());
             JsonNode vectorNode = rootNode.path("embeddings").get(0);
 
-            return mapper.convertValue(vectorNode, float[].class);
+            //Kontrollerar så det finns en nod samt att värdet i den inte är null.
+            if (vectorNode == null || vectorNode.isNull())
+                throw new RuntimeException("Ollama returnerade ingen embedding.");
+
+            //Kontrollerar så resultatet av konverteringen inte är null.
+            float[] embedding = mapper.convertValue(vectorNode, float[].class);
+            if (embedding == null)
+                throw new RuntimeException("Kunde inte konvertera embedding till float[].");
+
+            return embedding;
 
         } catch (JacksonException e) {
             throw new RuntimeException(e);
