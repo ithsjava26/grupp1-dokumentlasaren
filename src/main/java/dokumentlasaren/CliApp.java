@@ -1,12 +1,7 @@
 package dokumentlasaren;
 
 import com.mongodb.MongoException;
-import com.mongodb.client.MongoCollection;
 import com.mongodb.client.MongoDatabase;
-import com.mongodb.client.model.Filters;
-import com.mongodb.client.model.Projections;
-import com.mongodb.client.model.Sorts;
-import org.bson.Document;
 import redis.clients.jedis.RedisClient;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -14,7 +9,6 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.security.NoSuchAlgorithmException;
 import java.util.List;
-import java.util.Set;
 import java.util.stream.Stream;
 
 /*
@@ -35,18 +29,14 @@ public class CliApp {
     // Redis-klienten från Main, används för räknare och historik
     private final RedisClient redis;
 
-    // Databasen i Atlas från Main, används av fulltextsökningen (menyval 2)
-    private final MongoDatabase database;
+    // Fulltext- och vektorsökningen i Atlas (menyval 2 och 3)
+    private final SearchService search;
 
-    // Gör om frågan i vektorsökningen (menyval 3) till en vektor med Ollama (bge-m3)
-    private final EmbeddingService embeddingService = new EmbeddingService();
-
-    // Antal träffar och längd på utdraget som sökningarna visar
-    private static final int MAX_HITS = 5;
+    // Längd på utdraget som sökningarna visar
     private static final int SNIPPET_LENGTH = 150;
 
-    // Hur länge ett sökresultat sparas i Redis-cachen, i sekunder (10 min)
-    private static final int CACHE_EXPIRATION_TIME = 600;
+    // Sökresultaten i Redis: hämta, spara, töm och räkna HIT/MISS
+    private final RedisCache cache;
 
     // Testmaterialet som visas i enkelt läge, så att sökvägen kan klistras in vid demon
     private static final Path DEMO_FOLDER = Path.of("testdata", "bilar");
@@ -55,8 +45,9 @@ public class CliApp {
 
     public CliApp(RedisClient redis, MongoDatabase database) {
         this.redis = redis;
-        this.database = database;
         this.importer = new DocumentImporter(database);
+        this.search = new SearchService(database, new EmbeddingService());
+        this.cache = new RedisCache(redis);
     }
 
     // Ingången till programmet: användaren väljer läge. När ett läge avslutas
@@ -281,7 +272,7 @@ public class CliApp {
             IO.println("Stöds inte: " + path.getFileName());
         }
 
-        clearCache(); // Ny data kan ge andra svar, så gamla sökresultat tas bort
+        cache.clear(); // Ny data kan ge andra svar, så gamla sökresultat tas bort
     }
 
     // Går igenom filerna direkt i katalogen (inte underkataloger) och skickar
@@ -357,9 +348,8 @@ public class CliApp {
      * Historiken (val 4 och 5) och cachen ligger kvar.
      */
     private void resetStats() {
-        redis.set("stats:searches", "0");   // Antal frågor
-        redis.set("stats:cache:hit", "0");  // Antal svar från cachen
-        redis.set("stats:cache:miss", "0"); // Antal sökningar mot Atlas
+        redis.set("stats:searches", "0"); // Antal frågor
+        cache.resetCounters();            // Antal HIT och MISS
     }
 
     /**
@@ -383,21 +373,19 @@ public class CliApp {
     }
 
     /**
-     * Skriver ut ett sparat sökresultat från Redis, om det finns.
+     * Skriver ut ett sparat sökresultat från Redis-cachen, om det finns.
      *
      * @param key nyckeln i Redis, tex "cache:text:volvo"
      * @return true om svaret fanns (HIT), false om det saknas (MISS)
      */
     private boolean printFromCache(String key) {
-        String cachedResult = redis.get(key); //Null om nyckeln saknas eller tiden gått ut
+        String cachedResult = cache.get(key); // Null om nyckeln saknas eller tiden gått ut
         if (cachedResult == null) {
-            redis.incr("stats:cache:miss"); // Val 6: räkna missen
-            return false;                       // MISS: sökningen måste köras om
+            return false;                     // MISS: sökningen måste köras om
         }
-        redis.incr("stats:cache:hit"); // Val 6: räkna träffen
         IO.print(cachedResult);
-        IO.println("[HIT: från Redis-cache, " + redis.ttl(key) + " sekunder kvar]");
-        return true;                        // HIT: sökningen behöver inte köras om
+        IO.println("[HIT: från Redis-cache, " + cache.secondsLeft(key) + " sekunder kvar]");
+        return true;                          // HIT: sökningen behöver inte köras om
     }
 
     /**
@@ -410,68 +398,44 @@ public class CliApp {
      */
     private void printAndCache(String key, String result) {
         IO.print(result); //Skriv ut svaret
-        redis.setex(key, CACHE_EXPIRATION_TIME, result); //Spara med utgångstid
+        cache.put(key, result); //Spara med utgångstid
         IO.println("[MISS: hämtat från Atlas, sparat i Redis i 10 min]");
-    }
-
-    /**
-     * Tar bort alla sparade sökresultat i Redis. Tömmer cachen efter import.
-     */
-    private void clearCache() {
-        Set<String> keys = redis.keys("cache:*"); // Alla nycklar som börjar med "cache:"
-        if (!keys.isEmpty()) {
-            redis.del(keys.toArray(new String[0])); // Ta bort dem alla på en gång
-        }
     }
 
     /**
      * Kör en fulltextsökning med en färdig fråga.
      * Anropas av menyval 2 och menyval 5 (kör om från historiken).
-     * Söker med text-indexet på bilar (originalPath och content) och visar de
-     * bästa träffarna först: poäng, sökväg och ett utdrag ur filen.
+     * Själva sökningen gör SearchService; här sköts cachen och utskriften:
+     * poäng, sökväg och ett utdrag ur filen, bästa träffen först.
      *
      * @param query frågan, redan utan blanksteg i början och slutet
      */
     private void runFullTextSearch(String query) {
         saveHistory("text", query);
 
-        // Nyckeln i Redis, tex "cache:text:volvo". Små bokstäver, så att Volvo och volvo får samma svar
-        String key = "cache:text:" + query.toLowerCase();
+        // Nyckeln i Redis, tex "cache:text:volvo"
+        String key = RedisCache.textKey(query);
         if (printFromCache(key)) {
             return; // HIT: svaret är redan utskrivet, Atlas behöver inte frågas
         }
 
-        // MISS: utskriften samlas här, så att den kan sparas i Redis efteråt
-        StringBuilder result = new StringBuilder();
-
-        MongoCollection<Document> bilar = database.getCollection("bilar");
-        int rank = 0;
+        List<SearchService.TextHit> hits;
         try {
-            // $text söker med text-indexet; textScore är hur väl dokumentet matchar
-            for (Document doc : bilar.find(Filters.text(query))
-                    .projection(Projections.fields(
-                            Projections.include("originalPath", "path", "content"),
-                            Projections.metaTextScore("score")))
-                    .sort(Sorts.metaTextScore("score")) // bästa träffen först
-                    .limit(MAX_HITS)) {
-                rank++;
-                // Dokument importerade före PR #27 har sökvägen i "path" i stället för "originalPath"
-                String file = doc.getString("originalPath");
-                if (file == null) {
-                    file = doc.getString("path");
-                }
-                if (file == null) {
-                    file = "(okänd fil)"; // ännu äldre dokument sparades helt utan sökväg
-                }
-                result.append(String.format("%d. %s  (poäng %.2f)%n", rank, file, doc.getDouble("score"))); //Lägger till texten till resultatet
-                result.append("   " + snippet(doc.getString("content")) + "\n");
-            }
+            hits = search.fullText(query);
         } catch (MongoException e) {
             IO.println("Kunde inte söka i Atlas: " + e.getMessage());
             return;
         }
 
-        if (rank == 0) {
+        // MISS: utskriften samlas här, så att den kan sparas i Redis efteråt
+        StringBuilder result = new StringBuilder();
+        int rank = 0;
+        for (SearchService.TextHit hit : hits) {
+            rank++;
+            result.append(String.format("%d. %s  (poäng %.2f)%n", rank, hit.file(), hit.score()));
+            result.append("   " + snippet(hit.content()) + "\n");
+        }
+        if (hits.isEmpty()) {
             result.append("Inga träffar för '" + query + "'\n");
         }
 
@@ -509,9 +473,7 @@ public class CliApp {
     /**
      * Kör en vektorsökning med en färdig fråga.
      * Anropas av menyval 3 och menyval 5 (kör om från historiken).
-     * Frågan blir en vektor i Ollama (bge-m3), och $vectorSearch i Atlas hittar de
-     * chunks vars vektorer ligger närmast. Atlas returnerar dem redan sorterade,
-     * med den mest lika först, så rank är bara ordningen i svaret.
+     * Själva sökningen gör SearchService (Ollama och Atlas); här sköts cachen och utskriften.
      *
      * @param query frågan, redan utan blanksteg i början och slutet
      */
@@ -519,55 +481,32 @@ public class CliApp {
         saveHistory("vektor", query);
 
         // Nyckeln i Redis, t.ex. "cache:vektor:elbil från usa"
-        String key = "cache:vektor:" + query.toLowerCase();
+        String key = RedisCache.vectorKey(query);
         if (printFromCache(key)) {
             return; // HIT: varken Ollama eller Atlas behöver anropas
         }
 
-        // MISS: utskriften samlas här, så att den kan sparas i Redis efteråt
-        StringBuilder result = new StringBuilder();
-
-        List<Double> queryVector;
+        List<SearchService.VectorHit> hits;
         try {
-            queryVector = embeddingService.getEmbedding(query);
+            hits = search.vector(query);
+        } catch (MongoException e) { // MongoException först, den är också ett RuntimeException
+            IO.println("Kunde inte söka i Atlas: " + e.getMessage());
+            return;
         } catch (RuntimeException e) {
             IO.println("Kunde inte nå Ollama: " + e.getMessage() + " Är Ollama igång med bge-m3?");
             return;
         }
 
-        List<Document> pipeline = List.of(
-                // Söker med vektorindexet på chunks.embedding (skapas i MongoConnection)
-                new Document("$vectorSearch", new Document("index", "vector_index")
-                        .append("path", "embedding")
-                        .append("queryVector", queryVector)
-                        .append("numCandidates", 100)
-                        .append("limit", MAX_HITS)),
-                // Hämtar filens sökväg från bilar, eftersom en chunk bara har documentId
-                new Document("$lookup", new Document("from", "bilar")
-                        .append("localField", "documentId")
-                        .append("foreignField", "_id")
-                        .append("as", "doc")),
-                new Document("$project", new Document("_id", 0)
-                        .append("chunkIndex", 1)
-                        .append("text", 1)
-                        .append("file", new Document("$first", "$doc.originalPath"))
-                        .append("score", new Document("$meta", "vectorSearchScore"))));
-
-        int rank = 0;
-        try {
-            for (Document hit : database.getCollection("chunks").aggregate(pipeline)) {
-                rank++;
-                String file = hit.getString("file") != null ? hit.getString("file") : "(okänd fil)";
-                result.append(String.format("%d. %s, chunk %d  (likhet %.3f)%n",
-                        rank, file, hit.getInteger("chunkIndex", 0), hit.getDouble("score")));
-                result.append("   " + snippet(hit.getString("text")) + "\n");
-            }
-        } catch (MongoException e) {
-            IO.println("Kunde inte söka i Atlas: " + e.getMessage());
-            return;
+        // MISS: utskriften samlas här, så att den kan sparas i Redis efteråt
+        StringBuilder result = new StringBuilder();
+        int rank = 0; // Atlas returnerar träffarna sorterade, så rank är bara ordningen
+        for (SearchService.VectorHit hit : hits) {
+            rank++;
+            result.append(String.format("%d. %s, chunk %d  (likhet %.3f)%n",
+                    rank, hit.file(), hit.chunkIndex(), hit.score()));
+            result.append("   " + snippet(hit.text()) + "\n");
         }
-
-        if (rank == 0) {
+        if (hits.isEmpty()) {
             result.append("Inga träffar för '" + query + "'. Har filerna importerats med embeddings?\n");
         }
 
@@ -588,10 +527,8 @@ public class CliApp {
         IO.println("Antal sökningar: " + rakna);
 
         // Cachen: HIT = svar från Redis, MISS = sökningen fick köras
-        String hit = redis.get("stats:cache:hit");
-        String miss = redis.get("stats:cache:miss");
-        IO.println("Antal HIT: " + (hit == null ? "0" : hit));    // null om ingen HIT skett än
-        IO.println("Antal MISS: " + (miss == null ? "0" : miss)); // null om ingen MISS skett än
+        IO.println("Antal HIT: " + cache.hits());
+        IO.println("Antal MISS: " + cache.misses());
     }
 
     private static void printModeMenu() {
