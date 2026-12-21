@@ -12,13 +12,20 @@ import java.util.List;
 import java.util.stream.Stream;
 
 /*
- * Menyn mot användaren. CliApp svarar på frågan "vilka filer?" och
- * DocumentImporter (Stefans klass) på "vad händer med en fil?".
+ * Menyn mot användaren. CliApp läser in val och frågor och skriver ut svaren,
+ * men själva arbetet gör andra klasser:
+ *   DocumentImporter (Stefans klass)  importen av en fil (val 1)
+ *   SearchService                     fulltext- och vektorsökningen i Atlas (val 2 och 3)
+ *   RedisCache                        sparade sökresultat och HIT/MISS (val 6)
  *
- * Kedjan när användaren väljer 1:
- *   run() -> importPath() -> importFile(path)                   (en fil)
- *                         -> importDirectory(dir) -> importFile  (varje .txt/.md/.pdf i katalogen)
+ * Kedjan vid import (val 1 i debugläget, eller "j" i enkelt läge):
+ *   importPath() -> importFile(path)                             (en fil)
+ *                -> importDirectory(dir) -> importFile           (varje .txt/.md/.pdf i katalogen)
  *   importFile() -> importer.readFile(file)                      (Stefans kod tar över)
+ *
+ * Kedjan vid en sökning (val 2 och 3):
+ *   runFullTextSearch / runVectorSearch -> cache.get(key)        HIT: skriv ut, klart
+ *     MISS -> search.fullText / search.vector -> skriv ut -> cache.put(key, svar)
  */
 
 public class CliApp {
@@ -79,7 +86,7 @@ public class CliApp {
     }
 
     // Enkelt läge: frågar om import, och kör sedan hela kedjan för varje fråga
-    // (fulltext, vektor, historik och statistik), samma som val 1–6 i debugläget.
+    // (fulltext, vektor, historik och statistik), samma som val 1, 2, 3, 4 och 6 i debugläget.
     private void runSimple() {
         IO.println("""
                 Enkelt läge
@@ -301,7 +308,7 @@ public class CliApp {
     }
 
     // Här kopplas menyn ihop med Stefans kod: sökvägen skickas till readFile, som läser
-    // filen, räknar SHA-256 och sparar i MongoDB.
+    // filen, räknar SHA-256, delar texten i chunks med embeddings och sparar allt i Atlas.
     // readFile kastar IOException och NoSuchAlgorithmException, så de måste fångas här.
     // Ett fel i en fil skrivs ut, men stoppar inte resten av katalogen.
     private void importFile(Path file) {

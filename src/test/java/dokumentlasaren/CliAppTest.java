@@ -30,7 +30,7 @@ class CliAppTest {
         assertFalse(CliApp.isSupported(Path.of("testdata.md", "bilregister.csv")));
     }
 
-    // Utdraget i fulltextsökningen (menyval 2). Själva sökningen kräver MongoDB och testas inte här.
+    // Utdraget i fulltextsökningen (menyval 2). Själva sökningen ligger i SearchService och kräver Atlas, så den testas inte här.
     @Test
     void kortTextVisasHelPaEnRad() {
         assertEquals("Volvo XC60 är en SUV.", CliApp.snippet("  Volvo XC60\n\när en   SUV.  "));

@@ -8,9 +8,9 @@ import java.util.Set;
  * Cachen för sökresultat i Redis. Klassen pratar bara med Redis och skriver
  * aldrig ut något: utskrifterna sköter CliApp.
  *
- * Kedjan vid en sökning (val 2, 3 och 5):
+ * Kedjan vid en sökning (val 2, 3 och 5, och varje fråga i enkelt läge):
  *   CliApp -> cache.get(key)        HIT: svaret finns, skrivs ut direkt
- *                                   MISS: null, sökningen körs mot Atlas
+ *                                   MISS: null, SearchService söker i Atlas
  *   CliApp -> cache.put(key, svar)  sparas i 10 minuter
  *
  * Efter en import tömmer CliApp cachen med clear(), eftersom ny data kan ge andra svar.
