@@ -4,6 +4,7 @@ import com.mongodb.client.MongoDatabase;
 import com.mongodb.client.model.Filters;
 import com.mongodb.client.model.Projections;
 import com.mongodb.client.model.Sorts;
+import org.bson.BinaryVector;
 import org.bson.Document;
 
 import java.util.ArrayList;
@@ -84,13 +85,13 @@ public class SearchService {
      * @throws RuntimeException           om Ollama inte går att nå
      */
     public List<VectorHit> vector(String query) {
-        List<Double> queryVector = embeddingService.getEmbedding(query);
+        float[] queryVector = embeddingService.getEmbedding(query);
 
         List<Document> pipeline = List.of(
                 // Söker med vektorindexet på chunks.embedding (skapas i MongoConnection)
                 new Document("$vectorSearch", new Document("index", "vector_index")
                         .append("path", "embedding")
-                        .append("queryVector", queryVector)
+                        .append("queryVector", BinaryVector.floatVector(queryVector))
                         .append("numCandidates", 100)
                         .append("limit", MAX_HITS)),
                 // Hämtar filens sökväg från bilar, eftersom en chunk bara har documentId

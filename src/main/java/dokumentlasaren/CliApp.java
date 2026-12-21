@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.security.NoSuchAlgorithmException;
 import java.util.List;
 import java.util.stream.Stream;
+import org.bson.BinaryVector;
 
 /*
  * Menyn mot användaren. CliApp läser in val och frågor och skriver ut svaren,

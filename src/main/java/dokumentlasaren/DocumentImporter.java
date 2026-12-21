@@ -5,6 +5,7 @@ import com.mongodb.client.model.Filters;
 import com.mongodb.client.model.Updates;
 import org.bson.Document;
 import org.bson.types.ObjectId;
+import org.bson.BinaryVector;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
@@ -175,7 +176,7 @@ public class DocumentImporter {
             chunkDocuments.add(new Document("documentId", documentId)
                     .append("chunkIndex", i)
                     .append("text", text)
-                    .append("embedding", embeddingService.getEmbedding(text)));
+                    .append("embedding", BinaryVector.floatVector(embeddingService.getEmbedding(text))));
         }
         return chunkDocuments;
     }
