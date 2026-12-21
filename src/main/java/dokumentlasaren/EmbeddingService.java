@@ -1,7 +1,6 @@
 package dokumentlasaren;
 
 import tools.jackson.core.JacksonException;
-import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -10,8 +9,6 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 
 public class EmbeddingService {
@@ -22,10 +19,10 @@ public class EmbeddingService {
     private final HttpClient httpClient = HttpClient.newHttpClient();
     private final ObjectMapper mapper = new ObjectMapper();
 
-    public List<Double> getEmbedding(String text) {
+    public float[] getEmbedding(String text) {
 
         if (text == null || text.isBlank()) {
-            return new ArrayList<>();
+            return new float[0];
         }
 
         Map<String, String> requestBody = Map.of("model", modelName, "input", text);
@@ -46,7 +43,7 @@ public class EmbeddingService {
             JsonNode rootNode = mapper.readTree(response.body());
             JsonNode vectorNode = rootNode.path("embeddings").get(0);
 
-            return mapper.convertValue(vectorNode, new TypeReference<List<Double>>() {});
+            return mapper.convertValue(vectorNode, float[].class);
 
         } catch (JacksonException e) {
             throw new RuntimeException(e);
