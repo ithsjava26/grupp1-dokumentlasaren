@@ -46,7 +46,7 @@ public class CliApp {
     // Sökresultaten i Redis: hämta, spara, töm och räkna HIT/MISS
     private final RedisCache cache;
 
-    // Testmaterialet som visas i enkelt läge, så att sökvägen kan klistras in vid demon
+    // Testmaterialet som visas före importen i båda lägena, så att sökvägen kan klistras in vid demon
     private static final Path DEMO_FOLDER = Path.of("testdata", "bilar");
     private static final Path DEMO_FILE = DEMO_FOLDER.resolve("volvo-v70.md");
     private static final Path DEMO_PDF = DEMO_FOLDER.resolve("volvo-240.pdf");
@@ -99,8 +99,7 @@ public class CliApp {
             return; // Inmatningen tog slut
         }
         if (svar.trim().equalsIgnoreCase("j")) { // j eller J = ja, allt annat = nej
-            printDemoPaths(); // Visar sökvägar som kan klistras in vid demon
-            importPath();     // Samma som val 1 i debugläget
+            importPath(); // Samma som val 1 i debugläget
         }
 
         // Fråga efter frågor tills användaren skriver en tom rad
@@ -252,10 +251,11 @@ public class CliApp {
 
     /**
      * Menyval 1
-     * Frågar efter en sökväg och avgör om den är en fil, en katalog eller om den inte finns.
+     * Visar testmaterialets sökvägar, frågar efter en sökväg och avgör om den är en fil, en katalog eller om den inte finns.
      * Här bestäms bara vilka filer som ska importeras; själva importen sker i importFile().
      */
     private void importPath() {
+        printDemoPaths(); // Sökvägar som kan klistras in, samma hjälp i båda lägena
         String input = IO.readln("Fil eller katalog: ");
         if (input == null || input.isBlank()) {
             IO.println("Ingen sökväg angiven");
