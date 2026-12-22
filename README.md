@@ -151,6 +151,10 @@ Skriv en sökväg till en fil eller en katalog. Sökvägen räknas från projekt
 
 ```
 Välj menyalternativ: 1
+Testmaterial att klistra in:
+  Hela katalogen: testdata\bilar
+  En fil:         testdata\bilar\volvo-v70.md
+  En PDF:         testdata\bilar\volvo-240.pdf
 Fil eller katalog: testdata/bilar
 Stöds inte: bilregister.csv
 bransletyper.md: Dokumentet har sparats och verifierats.
