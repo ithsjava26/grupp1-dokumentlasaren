@@ -252,7 +252,7 @@ public class CliApp {
 
     /**
      * Menyval 1
-     * Frågar efter en sökväg och avgör om den är en fil, en katalog eller saknas.
+     * Frågar efter en sökväg och avgör om den är en fil, en katalog eller om den inte finns.
      * Här bestäms bara vilka filer som ska importeras; själva importen sker i importFile().
      */
     private void importPath() {
@@ -284,7 +284,7 @@ public class CliApp {
     }
 
     // Går igenom filerna direkt i katalogen (inte underkataloger) och skickar
-    // varje .txt, .md och .pdf till importFile(), en i taget.
+    // varje .txt, .md och .pdf till importFile() som stöds av programmet, en i taget.
     private void importDirectory(Path dir) {
         List<Path> files;
         try (Stream<Path> stream = Files.list(dir)) {
@@ -523,7 +523,7 @@ public class CliApp {
 
     /**
      * Menyval 6
-     * Visar antal sökningar och hur många som svarade från cachen.
+     * Visar antal frågor och hur många cache-uppslag som gav HIT och MISS.
      * Läser bara räknarna, ökar dem inte.
      */
     private void showStats() {
@@ -532,11 +532,15 @@ public class CliApp {
             IO.println("Inga sökningar registrerade");
             return;
         }
-        IO.println("Antal sökningar: " + rakna);
+        IO.println("Antal frågor: " + rakna);
 
-        // Cachen: HIT = svar från Redis, MISS = sökningen fick köras
-        IO.println("Antal HIT: " + cache.hits());
-        IO.println("Antal MISS: " + cache.misses());
+        // Cachen: HIT = svar från Redis, MISS = sökningen fick köras.
+        // En fråga i enkelt läge ger två uppslag: ett för fulltext och ett för vektor
+        long hits = Long.parseLong(cache.hits());
+        long misses = Long.parseLong(cache.misses());
+        IO.println("Cache-uppslag: " + (hits + misses) + " (fulltext och vektor räknas var för sig)");
+        IO.println("  HIT:  " + hits);
+        IO.println("  MISS: " + misses);
     }
 
     private static void printModeMenu() {
